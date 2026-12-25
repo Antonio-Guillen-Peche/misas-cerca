@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.0.3', D = Datos;
+const VERSION = '1.1.0', D = Datos;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -12,9 +12,9 @@ const T = {
 };
 const ico = (n, lleno) => `<svg viewBox="0 0 24 24" aria-hidden="true" class="ico${lleno ? ' lleno' : ''}"><path d="${T[n]}"/></svg>`, emi = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true" class="em-icono"><path d="${T[n]}"/></svg>`;
 const SIMBOLO = '<svg class="simbolo" viewBox="-62 -50 124 100" aria-hidden="true"><path d="M-36 42V8L0-16 36 8V42ZM-9 42V26a9 9 0 0 1 18 0V42" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M0-46V-22M-9-37H9" fill="none" stroke="var(--gold)" stroke-width="8" stroke-linecap="round"/></svg>';
-let aj = { fondo: 'auto', desenfoque: true, mapas: 'auto', orden: 'distancia', misal: '', ...lee('ajustes', {}) };
+let aj = { fondo: 'auto', desenfoque: true, mapas: 'auto', orden: 'distancia', ...lee('ajustes', {}) };
 let fijas = [], lugar = lee('lugar', null), crudas = lee('mapa', []), radio = lee('radio', 0), estado = '', fallo = '', turno = 0;
-const ATAJO = 'shortcuts://run-shortcut?name=Abrir%20Misal', MISAL = 'antonio-guillen-peche.github.io/MisalRomano/react/v2/', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const MISAL = '../MisalRomano/react/v2/'; // mismo servidor: se abre dentro de esta app
 let guardadas = lee('guardadas', []), mios = lee('mios', {});
 
 /* ---------- textos ---------- */
@@ -71,7 +71,7 @@ async function buscaPueblo(q) {
 /* ---------- pantallas ---------- */
 let vista = '';
 const PEST = [['inicio', 'cerca', 'Cerca'], ['buscar', 'buscar', 'Buscar'], ['guardadas', 'marca', 'Guardadas'], ['ajustes', 'rueda', 'Ajustes']], TITULO = { buscar: 'Buscar', guardadas: 'Guardadas', ajustes: 'Ajustes' };
-const ruta = () => { const h = location.hash.slice(1); return TITULO[h] ? h : 'inicio'; }, ve = (v) => { if (ruta() !== v) location.hash = v === 'inicio' ? '' : v; else pinta(); };
+const ruta = () => { const h = location.hash.slice(1); return TITULO[h] || h === 'misal' ? h : 'inicio'; }, ve = (v) => { if (ruta() !== v) location.hash = v === 'inicio' ? '' : v; else pinta(); };
 const lado = (p) => p.x ? `<span class="h">${p.x.h}<small>${cuando(p.x)}</small></span>` : D.conHorario(p) ? '<span class="h sin">Horario<br>parcial</span>' : `<span class="h sin">Sin horario${p.tel ? '<br>Hay teléfono' : ''}</span>`;
 const fila = (p) => `<button class="fila" data-p="${esc(p.id)}"><span class="t">${esc(p.n)}<small>${[p.k != null && dist(p.k), p.v, p.x?.hueco && 'faltan días'].filter(Boolean).map(esc).join(' · ')}</small></span>${lado(p)}</button>`;
 const avisoDia = () => { const e = D.especial(new Date()); return e ? `<div class="aviso-dia">${ico('aviso')}<span>Hoy es ${esc(e)}. Las parroquias suelen cambiar el horario: confírmalo antes de ir.</span></div>` : ''; };
@@ -92,10 +92,17 @@ const V = {
   },
   buscar: () => `<form class="sbox" role="search">${ico('buscar')}<input id="q" type="search" placeholder="Pueblo, ciudad o dirección" aria-label="Pueblo, ciudad o dirección" autocomplete="off" enterkeyhint="search"></form><p class="intro" id="qn" role="status">Escribe el sitio y toca Buscar en el teclado.</p><div class="list" id="lq" style="margin-top:14px;overflow:hidden" hidden></div><button class="negro" data-gps>${ico('cerca')}Cerca de mí</button>`,
   guardadas() { const L = guardadas.map((g) => { const p = con({ ...g, ...(fijas.find((f) => f.id === g.id) || {}), ...(fijas.some((f) => f.id === g.id) ? { fija: 1 } : {}) }); if (lugar) p.k = D.km(lugar, p); p.x = D.proxima(p, new Date()); return p; }); return L.length ? `<div class="lh">Tus parroquias</div><div class="list" style="overflow:hidden">${L.map(fila).join('')}</div><p class="pie-ajustes">Se ven también sin conexión.</p>` : `<div class="vacio">${ico('marca')}<p>Aún no hay parroquias guardadas.</p><p class="intro">Abre una iglesia y toca Guardar.</p></div>`; },
-  ajustes: () => `<div class="em-menu em-ajustes"><section class="em-menu em-grupo"><h2>Opciones</h2><div class="em-lista">${[['mapa', 'Fondo y mapas', 'aa'], ['info', 'De dónde salen los horarios', 'fuentes'], ['actualizar', 'Buscar actualizaciones', 'version'], ['instalar', 'Instalación y uso sin conexión', 'instalar']].map(([i, t, a]) => `<button type="button" class="em-fila" data-hoja="${a}">${emi(i)}<span>${t}</span>${emi('der')}</button>`).join('')}<a class="em-fila" ${IOS && aj.misal === 'atajo' ? `href="${ATAJO}"` : `href="https://${MISAL}" target="_blank" rel="noopener"${IOS && !aj.misal ? ' data-misal' : ''}`}>${emi('libro')}<span>Abrir el Misal</span>${emi('der')}</a></div></section><p class="em-pie">Versión ${VERSION}</p>
+  ajustes: () => `<div class="em-menu em-ajustes"><section class="em-menu em-grupo"><h2>Opciones</h2><div class="em-lista">${[['mapa', 'Fondo y mapas', 'aa'], ['info', 'De dónde salen los horarios', 'fuentes'], ['actualizar', 'Buscar actualizaciones', 'version'], ['instalar', 'Instalación y uso sin conexión', 'instalar']].map(([i, t, a]) => `<button type="button" class="em-fila" data-hoja="${a}">${emi(i)}<span>${t}</span>${emi('der')}</button>`).join('')}<a class="em-fila" href="#misal">${emi('libro')}<span>Abrir el Misal</span>${emi('der')}</a></div></section><p class="em-pie">Versión ${VERSION}</p>
     <section class="em-menu em-grupo"><h2>Menús emergentes</h2><div class="em-lista"><label class="em-fila"><span>Desenfocar el fondo<small>Si lo desactivas, el fondo se oscurecerá.</small></span><input type="checkbox" role="switch" data-des ${aj.desenfoque ? 'checked' : ''} aria-label="Desenfocar el fondo"></label></div></section></div>`,
 };
+function misal(abre) { // un marco a pantalla completa, con el botón para volver
+  let c = $('#misal'); if (!abre) { c?.remove(); raiz.style.overflow = ''; return; } if (c) return;
+  $('dialog[open]')?.close(); c = document.createElement('section'); c.id = 'misal'; c.setAttribute('aria-label', 'Misal Romano');
+  c.innerHTML = `<div class="vuelve"><button type="button">${ico('atras')}Misas cerca</button></div><iframe src="${MISAL}" title="Misal Romano" allow="autoplay; fullscreen; screen-wake-lock"></iframe>`;
+  const de = vista || 'ajustes'; c.querySelector('button').onclick = () => { location.hash = de === 'inicio' || de === 'misal' ? '' : de; }; document.body.append(c); raiz.style.overflow = 'hidden';
+}
 function pinta(paso) {
+  if (ruta() === 'misal') return misal(true); misal(false);
   const v = ruta(), igual = v === vista, y = scrollY; vista = v; const aa = '<button class="aa" data-hoja="aa" aria-label="Fondo y mapas" aria-haspopup="dialog">Aa</button>';
   main.dataset.vista = v; main.innerHTML = V[v]();
   $('.bar').innerHTML = v === 'inicio' ? `<a class="marca" href="#" aria-label="Misas cerca, inicio">${SIMBOLO}<span>Misas <b>cerca</b></span></a><div class="acciones">${aa}<a href="#buscar" aria-label="Buscar por pueblo" style="display:grid;place-items:center;width:44px;height:44px">${ico('buscar')}</a></div>` : `<a class="back" href="#" aria-label="Volver">${ico('atras')}</a><div class="bt">${TITULO[v]}</div><div class="acciones">${aa}</div>`;
@@ -140,11 +147,9 @@ function edita(p) {
 }
 const selector = (n, tit, v, L) => `<div class="em-selector" role="group" aria-label="${tit}" data-s="${n}">${L.map(([x, t]) => `<button type="button" data-v="${x}" aria-pressed="${x === v}">${t}</button>`).join('')}</div>`;
 const H = {
-  aa: () => hoja('Fondo y mapas', `<h3>Fondo</h3><div class="em-fondos" role="group" aria-label="Fondo">${[['auto', 'Auto'], ['blanco', 'Blanco'], ['claro', 'Claro'], ['noche', 'Noche']].map(([f, t]) => `<button type="button" data-f="${f}"><span aria-hidden="true" data-muestra="${f}"></span>${t}</button>`).join('')}</div><h3>Abrir «Cómo llegar» con</h3>${selector('mapas', 'Mapas', aj.mapas, [['auto', 'Auto'], ['apple', 'Apple'], ['google', 'Google']])}${IOS ? `<button type="button" class="em-enlace" data-cm>Cambiar cómo se abre el Misal${emi('der')}</button>` : ''}<button type="button" class="em-principal" data-cierra>Listo</button>`, (d) => {
-    if (IOS) d.querySelector('[data-cm]').onclick = () => H.misal();
+  aa: () => hoja('Fondo y mapas', `<h3>Fondo</h3><div class="em-fondos" role="group" aria-label="Fondo">${[['auto', 'Auto'], ['blanco', 'Blanco'], ['claro', 'Claro'], ['noche', 'Noche']].map(([f, t]) => `<button type="button" data-f="${f}"><span aria-hidden="true" data-muestra="${f}"></span>${t}</button>`).join('')}</div><h3>Abrir «Cómo llegar» con</h3>${selector('mapas', 'Mapas', aj.mapas, [['auto', 'Auto'], ['apple', 'Apple'], ['google', 'Google']])}<button type="button" class="em-principal" data-cierra>Listo</button>`, (d) => {
     const m = () => d.querySelectorAll('[data-f]').forEach((b) => { const s = b.dataset.f === aj.fondo; b.setAttribute('aria-pressed', s); b.firstChild.innerHTML = s ? emi('visto') : 'Aa'; }); m();
     d.addEventListener('click', (e) => { const b = e.target.closest('[data-f],[data-v]'); if (!b) return; if (b.dataset.f) { aj.fondo = b.dataset.f; m(); } else { aj.mapas = b.dataset.v; [...b.parentNode.children].forEach((x) => x.setAttribute('aria-pressed', x === b)); } guarda('ajustes', aj); ponFondo(); }); d.addEventListener('close', () => pinta()); }),
-  misal: () => hoja('Abrir el Misal', `<p class="em-nota" style="margin-top:0">Para que se abra tu Misal instalado, crea este atajo. Solo se hace una vez.</p><ol class="pasos"><li>Abre la app <b>Atajos</b> y toca <b>+</b>.</li><li>Busca la acción <b>Abrir app</b> y añádela.</li><li>Toca la palabra <b>App</b> y elige <b>Misal</b>.</li><li>Arriba, cambia el nombre del atajo a <b>Abrir Misal</b>, escrito igual.</li></ol><a class="em-principal" href="${ATAJO}" data-listo>Ya está, abrir el Misal</a><a class="em-enlace" href="https://${MISAL}" target="_blank" rel="noopener" data-nav style="margin-top:12px">Prefiero abrirlo en el navegador${emi('der')}</a>`, (d, q) => { const pon = (v) => { aj.misal = v; guarda('ajustes', aj); setTimeout(() => { d.close(); pinta(); }, 300); }; q('[data-listo]').onclick = () => pon('atajo'); q('[data-nav]').onclick = () => pon('navegador'); }),
   fuentes: () => hoja('De dónde salen los horarios', `<h3>Tu horario</h3><p class="em-nota">Lo que apuntas tú manda sobre lo demás.</p><h3>Parroquias comprobadas</h3><p class="em-nota">${fijas.length} iglesias de Cubas de la Sagra y alrededores, consultadas una a una. Cada ficha dice de dónde sale y cuándo se consultó.</p><h3>OpenStreetMap</h3><p class="em-nota">En el resto de sitios, las iglesias, direcciones, teléfonos y horarios salen de este mapa abierto, que rellenan voluntarios. En muchas iglesias falta el horario.</p><h3>Tu ubicación</h3><p class="em-nota">Se guarda solo en este dispositivo. Al mapa se le envía redondeada a unos 100 metros.</p><button type="button" class="em-principal" data-cierra>Listo</button>`),
   instalar: () => hoja('Instalación y uso sin conexión', `<h3>En iPhone y iPad</h3><p class="em-nota">Abre esta página en Safari, toca Compartir y elige «Añadir a pantalla de inicio».</p><h3>En Android</h3><p class="em-nota">En el menú de Chrome, elige «Instalar aplicación».</p><h3>Sin conexión</h3><p class="em-nota">Se ven la última búsqueda y tus parroquias guardadas. Para buscar en otro sitio hace falta internet.</p><button type="button" class="em-principal" data-cierra>Listo</button>`),
   version: () => hoja('Actualizaciones', '<p class="em-nota" role="status">Buscando actualizaciones…</p><div data-b></div>', async (h, q) => {
@@ -159,8 +164,6 @@ document.addEventListener('click', (e) => {
   if ('gps' in d) { if (vista === 'inicio' && lugar && !lugar.gps && x.closest('.titulo-explorar')) carga(lugar, radio); else localiza(); } else if ('otra' in d) carga(lugar, radio); else if ('lejos' in d) carga(lugar, { 5: 12, 12: 25 }[radio || 5] || 50);
   else if (d.orden) { aj.orden = d.orden; guarda('ajustes', aj); pinta(); } else if (d.p) abreP(d.p); else if (d.hoja) H[d.hoja](); else if (d.sitio) { radio = 0; const s = JSON.parse(d.sitio); location.hash = ''; carga(s); }
 });
-// En iOS, una web no puede abrir otra app web instalada (webapp:// da «dirección no válida»). La app Atajos sí: el botón llama a un atajo que el usuario crea una vez.
-document.addEventListener('click', (e) => { if (!e.target.closest('[data-misal]')) return; e.preventDefault(); H.misal(); });
 document.addEventListener('change', (e) => { if (e.target.matches('[data-des]')) { aj.desenfoque = e.target.checked; guarda('ajustes', aj); ponFondo(); } });
 
 /* ---------- fondo, versión y arranque ---------- */
