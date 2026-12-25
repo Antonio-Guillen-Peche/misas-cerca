@@ -1,0 +1,17 @@
+import { createRequire } from 'module'; import assert from 'assert'; import fs from 'fs';
+const D = createRequire(import.meta.url)('../datos.js'), P = Object.fromEntries(JSON.parse(fs.readFileSync(new URL('../parroquias.json', import.meta.url))).map((p) => [p.id, p])), d = (s) => new Date(s);
+for (const [a, f] of [[2024, '3-31'], [2025, '4-20'], [2026, '4-5'], [2027, '3-28'], [2038, '4-25']]) { const p = D.pascua(a); assert.equal(`${p.getMonth() + 1}-${p.getDate()}`, f); }
+const J = P['illescas-juan-pablo'], S = P['cubas-santa-juana'], A = P['cubas-san-andres'];
+assert.deepEqual(D.misas(J, d('2026-12-25T12:00')), ['11:30', '13:00']); // Navidad: horario de festivo
+assert.deepEqual(D.misas(J, d('2027-03-28T12:00')), ['11:30', '13:00']); assert.deepEqual(D.misas(J, d('2027-03-29T12:00')), ['20:00']); assert.deepEqual(D.misas(J, d('2026-09-30T12:00')), ['20:00']); assert.deepEqual(D.misas(J, d('2026-10-01T12:00')), ['19:00']);
+assert.deepEqual(D.misas(S, d('2027-01-02T12:00')), ['9:00', '18:00']); assert.deepEqual(D.misas(S, d('2027-01-09T12:00')), ['9:00']);
+assert.equal(D.misas(A, d('2026-12-28T12:00')), null); assert.deepEqual(D.misas(A, d('2027-01-05T12:00')), ['19:30']); // víspera de Reyes
+assert.equal(D.misas(P['grinon-asuncion'], d('2026-07-14T12:00')), null); assert.equal(D.proxima(P['casarrubuelos-santiago'], d('2026-12-25T12:00')), null);
+let x = D.proxima(J, d('2026-12-25T16:30')); assert.equal(x.h + x.i, '19:001'); x = D.proxima(J, d('2026-12-28T18:55'), 12); assert.equal(x.i, 1);
+assert.deepEqual(D.osmHoras('Mo-Fr 19:00; Sa 18:00,20:00; Su,PH 10:00,12:00'), { 1: ['19:00'], 2: ['19:00'], 3: ['19:00'], 4: ['19:00'], 5: ['19:00'], 6: ['18:00', '20:00'], 0: ['10:00', '12:00'], f: ['10:00', '12:00'] });
+assert.deepEqual(D.osmHoras('Su 09:00-10:00'), { 0: ['9:00'] }); assert.equal(D.osmHoras('Domingos a las 12'), null); assert.equal(D.osmHoras('Su[1] 12:00'), null); assert.equal(D.osmHoras('Jul-Aug Su 12:00'), null);
+assert.deepEqual(D.horas('10.30, 19:30 y 12'), ['10:30', '12:00', '19:30']); assert.deepEqual(D.horas('nada'), []); assert.deepEqual(D.horas('99:99'), []);
+const aqui = { la: 40.19, lo: -3.84 }, o = (id, lat, lon, tags) => ({ type: 'node', id, lat, lon, tags: { religion: 'christian', ...tags } });
+const U = D.une([o(1, 40.19157, -3.83789, { name: 'Iglesia de San Andrés Apóstol' }), o(2, 40.19159, -3.8379, { name: 'San Andrés', phone: '1' }), o(3, 40.2, -3.84, { name: 'Iglesia Evangélica' }), o(4, 40.2, -3.84, { name: 'Ermita del Cristo', denomination: 'catholic' }), o(5, 40.2, -3.84, {})], Object.values(P), aqui, 3);
+assert.deepEqual(U.map((p) => p.id), ['cubas-san-andres', 'cubas-santa-juana', 'grinon-asuncion', 'casarrubuelos-santiago', 'n4']); assert.equal(U[0].la, 40.19157); assert.equal(U[0].tel, '627 483 472');
+console.log('datos: todo bien');

@@ -1,0 +1,10 @@
+// Generado por publicar.py. No editar.
+const CACHE = 'misas-cerca:0901929603b2';
+const ARCHIVOS = ["./", "app.js", "borde-ios.js", "cristal.js", "datos.js", "estilo.css", "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "letra/manrope.woff2", "manifest.webmanifest", "parroquias.json"];
+self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARCHIVOS.map((r) => new Request(new URL(r, self.registration.scope), { cache: 'reload' }))))));
+self.addEventListener('message', (e) => { if (e.data?.type === 'INSTALAR') e.waitUntil(self.skipWaiting()); });
+self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n.startsWith('misas-cerca:') && n !== CACHE).map((n) => caches.delete(n)))).then(() => self.clients.claim())));
+self.addEventListener('fetch', (e) => {
+  if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
+  e.respondWith(caches.open(CACHE).then((c) => c.match(e.request.mode === 'navigate' ? './' : e.request, { ignoreSearch: true })).then((r) => r || fetch(e.request)));
+});

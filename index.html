@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es" class="blanco">
+<head>
+<meta charset="utf-8">
+<title>Misas cerca</title>
+<meta name="description" content="Iglesias cercanas con la próxima misa, la dirección y el teléfono.">
+<meta name="theme-color" content="#dff4f2">
+<meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="letra/manrope.woff2">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Misas cerca">
+<script>
+// Aplica el fondo guardado antes de pintar, para que no parpadee.
+try { var f = JSON.parse(localStorage.getItem('misas:ajustes') || '{}').fondo || 'auto'; if (f === 'auto') f = matchMedia('(prefers-color-scheme: dark)').matches ? 'noche' : 'blanco'; document.documentElement.className = f; } catch (e) {}
+</script>
+<link rel="stylesheet" href="estilo.css">
+<style>
+#marca-inicial{position:fixed;inset:0;z-index:10000;display:grid;place-content:center;justify-items:center;gap:18px;background:var(--luz),var(--paper)}
+#marca-inicial.salida{opacity:0;transition:opacity 135ms ease-in-out 220ms;pointer-events:none}
+#marca-inicial svg{width:min(30vmin,150px);height:auto;color:var(--app)}
+#marca-inicial b{color:inherit;font-weight:inherit}
+</style>
+</head>
+<body>
+<div id="marca-inicial" aria-hidden="true"><svg viewBox="-62 -50 124 100"><path d="M-36 42V8L0-16 36 8V42ZM-9 42V26a9 9 0 0 1 18 0V42" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M0-46V-22M-9-37H9" fill="none" stroke="var(--gold)" stroke-width="8" stroke-linecap="round"/></svg><div class="marca-grande">Misas <b>cerca</b></div></div>
+<div id="color-estado" aria-hidden="true"></div>
+<div id="root">
+  <header class="bar"></header>
+  <main data-vista="inicio"></main>
+  <nav class="tabs cristal" aria-label="Secciones"></nav>
+</div>
+<script src="datos.js"></script>
+<script src="cristal.js"></script>
+<script src="app.js"></script>
+<script type="module" src="borde-ios.js"></script>
+</body>
+</html>
