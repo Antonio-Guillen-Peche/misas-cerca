@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Misas cerca</title>
 <meta name="description" content="Iglesias cercanas con la próxima misa, la dirección y el teléfono.">
+<meta name="color-scheme" content="light">
 <meta name="theme-color" content="#dff4f2">
 <meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="letra/manrope.woff2">
@@ -12,27 +13,44 @@
 <link rel="icon" href="icono-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Misas cerca">
-<script>
-// Aplica el fondo guardado antes de pintar, para que no parpadee.
-try { var f = JSON.parse(localStorage.getItem('misas:ajustes') || '{}').fondo || 'auto'; if (f === 'auto') f = matchMedia('(prefers-color-scheme: dark)').matches ? 'noche' : 'blanco'; document.documentElement.className = f; } catch (e) {}
-</script>
-<link rel="stylesheet" href="estilo.css">
-<style>
-#marca-inicial{position:fixed;inset:0;z-index:10000;display:grid;place-content:center;justify-items:center;gap:18px;background:var(--luz),var(--paper)}
-#marca-inicial.salida{opacity:0;transition:opacity 135ms ease-in-out 220ms;pointer-events:none}
-#marca-inicial svg{width:min(30vmin,150px);height:auto;color:var(--app)}
-#marca-inicial b{color:inherit;font-weight:inherit}
+<style data-arranque-esencial>
+@font-face{font-family:'Manrope Variable';font-weight:200 800;font-display:swap;src:url(letra/manrope.woff2) format('woff2')}
+/* La franja del reloj y la batería tiene su color antes de cargar los estilos. Igual que en Misal, Biblia y Oraciones. */
+html.blanco{--cielo:#dff4f2;--papel-inicial:#fff;--tinta-inicial:#131518;--sello:#0b6b70;--sello-oro:#c08a2c;background-color:var(--cielo)}
+html.claro{--cielo:#e3efe4;--papel-inicial:#f8f2e6;--tinta-inicial:#28241e;--sello:#0b6b70;--sello-oro:#c08a2c;background-color:var(--cielo)}
+html.noche{--cielo:#12302f;--papel-inicial:#151519;--tinta-inicial:#f3f5fc;--sello:#74d3cd;--sello-oro:#e2b866;background-color:var(--cielo)}
+#marca-inicial{position:fixed;inset:0;z-index:100000;margin:0;color:var(--tinta-inicial);touch-action:none;user-select:none;-webkit-user-select:none;text-align:center;background:linear-gradient(to bottom,var(--cielo) calc(env(safe-area-inset-top,0px) + 14px),var(--papel-inicial) calc(env(safe-area-inset-top,0px) + 100px))}
+#marca-inicial .identidad{height:clamp(85%,var(--alto-inicial,100%),115%);display:grid;place-content:center;justify-items:center;gap:18px}
+#marca-inicial svg{display:block;width:min(34vmin,170px);height:auto;color:var(--sello)}
+#marca-inicial .nombre{font:800 min(9vmin,44px)/1.12 'Manrope Variable',system-ui,sans-serif;letter-spacing:-.05em;white-space:nowrap}
+#marca-inicial b{color:var(--sello);font:inherit}
+@media(prefers-reduced-motion:no-preference){@keyframes apagar{to{opacity:0}}#marca-inicial.salida .identidad{animation:apagar 150ms ease-out both}#marca-inicial.salida{opacity:0;transition:opacity 135ms ease-in-out 150ms;pointer-events:none}}
+#color-estado,.color-estado-dialogo{display:none}
+@supports (-webkit-touch-callout:none) and (-webkit-background-clip:text){@media(display-mode:standalone){#color-estado{display:block;position:fixed;inset:0 0 auto;height:12px;z-index:42;pointer-events:none;background-color:var(--cielo);-webkit-background-clip:text;background-clip:text}}}
 </style>
+<script>
+(() => { // el fondo guardado, antes de pintar nada
+  let f; try { f = JSON.parse(localStorage.getItem('misas:ajustes') || '{}').fondo; } catch {}
+  if (!['blanco', 'claro', 'noche'].includes(f)) f = matchMedia('(prefers-color-scheme: dark)').matches ? 'noche' : 'blanco';
+  const h = document.documentElement; h.className = f;
+  document.querySelector('meta[name=color-scheme]').content = f === 'noche' ? 'dark' : 'light';
+  document.querySelector('meta[name=theme-color]').content = { blanco: '#dff4f2', claro: '#e3efe4', noche: '#12302f' }[f];
+})();
+</script>
+<link rel="preload" as="style" href="estilo.css">
 </head>
 <body>
-<div id="marca-inicial" aria-hidden="true"><svg viewBox="-62 -50 124 100"><path d="M-36 42V8L0-16 36 8V42ZM-9 42V26a9 9 0 0 1 18 0V42" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M0-46V-22M-9-37H9" fill="none" stroke="var(--gold)" stroke-width="8" stroke-linecap="round"/></svg><div class="marca-grande">Misas <b>cerca</b></div></div>
+<div id="marca-inicial" role="status" aria-label="Abriendo Misas cerca"><div class="identidad"><svg viewBox="-50 -52 100 100" aria-hidden="true"><path d="M-36 42V8L0-16 36 8V42ZM-9 42V26a9 9 0 0 1 18 0V42" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M0-46V-22M-9-37H9" fill="none" stroke="var(--sello-oro)" stroke-width="8" stroke-linecap="round"/></svg><div class="nombre">Misas <b>cerca</b></div></div></div>
+<script>(() => { const m = document.getElementById('marca-inicial'); window.comienzo = performance.now(); m.style.setProperty('--alto-inicial', m.clientHeight + 'px'); setTimeout(() => m.remove(), 12000); })();</script>
 <div id="color-estado" aria-hidden="true"></div>
 <div id="root">
   <header class="bar"></header>
   <main data-vista="inicio"></main>
   <nav class="tabs cristal" aria-label="Secciones"></nav>
 </div>
+<link rel="stylesheet" href="estilo.css">
 <script src="datos.js"></script>
 <script src="cristal.js"></script>
 <script src="app.js"></script>

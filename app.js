@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.1.3', D = Datos;
+const VERSION = '1.2.0', D = Datos;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -96,10 +96,13 @@ const V = {
     <section class="em-menu em-grupo"><h2>Menús emergentes</h2><div class="em-lista"><label class="em-fila"><span>Desenfocar el fondo<small>Si lo desactivas, el fondo se oscurecerá.</small></span><input type="checkbox" role="switch" data-des ${aj.desenfoque ? 'checked' : ''} aria-label="Desenfocar el fondo"></label></div></section></div>`,
 };
 function misal(abre) { // un marco a pantalla completa, con el botón para volver
-  let c = $('#misal'); if (!abre) { c?.remove(); raiz.style.overflow = ''; return; } if (c) return;
+  let c = $('#misal'); if (!abre) { if (c) { c.remove(); raiz.style.overflow = ''; raiz.style.removeProperty('--cielo'); ponFondo(); } return; } if (c) return;
   $('dialog[open]')?.close(); c = document.createElement('section'); c.id = 'misal'; c.setAttribute('aria-label', 'Misal Romano');
   c.innerHTML = `<div class="vuelve"><button type="button">${ico('atras')}Misas cerca</button></div><iframe src="${MISAL}" title="Misal Romano" allow="autoplay; fullscreen; screen-wake-lock"></iframe>`;
   const de = vista || 'ajustes'; c.querySelector('button').onclick = () => { location.hash = de === 'inicio' || de === 'misal' ? '' : de; }; document.body.append(c); raiz.style.overflow = 'hidden';
+  // La franja del reloj toma el color del Misal, también si allí se cambia el fondo.
+  const mc = c.querySelector('iframe'), tono = () => { let t; try { t = mc.contentDocument.querySelector('meta[name=theme-color]').content; } catch {} if (!c.isConnected || !/^#[0-9a-f]{6}$/i.test(t || '')) return; raiz.style.setProperty('--cielo', t); $('meta[name=theme-color]').content = t; const [r, g, b] = [1, 3, 5].map((i) => parseInt(t.slice(i, i + 2), 16)); c.classList.toggle('oscuro', r * 0.3 + g * 0.6 + b * 0.1 < 120); };
+  mc.onload = () => { tono(); try { const h = mc.contentDocument.head; new mc.contentWindow.MutationObserver(tono).observe(h, { subtree: true, childList: true, attributes: true, attributeFilter: ['content'] }); } catch {} };
 }
 function pinta(paso) {
   if (ruta() === 'misal') return misal(true); misal(false);
@@ -169,7 +172,7 @@ document.addEventListener('change', (e) => { if (e.target.matches('[data-des]'))
 
 /* ---------- fondo, versión y arranque ---------- */
 const oscuro = matchMedia('(prefers-color-scheme: dark)');
-function ponFondo() { const f = aj.fondo === 'auto' ? (oscuro.matches ? 'noche' : 'blanco') : aj.fondo; raiz.classList.remove('blanco', 'claro', 'noche'); raiz.classList.add(f); raiz.toggleAttribute('data-em-desenfoque', !!aj.desenfoque); $('meta[name=theme-color]').content = { noche: '#12302f', claro: '#e3efe4', blanco: '#dff4f2' }[f]; }
+function ponFondo() { const f = aj.fondo === 'auto' ? (oscuro.matches ? 'noche' : 'blanco') : aj.fondo; raiz.classList.remove('blanco', 'claro', 'noche'); raiz.classList.add(f); raiz.toggleAttribute('data-em-desenfoque', !!aj.desenfoque); $('meta[name=color-scheme]').content = f === 'noche' ? 'dark' : 'light'; if (!$('#misal')) $('meta[name=theme-color]').content = { noche: '#12302f', claro: '#e3efe4', blanco: '#dff4f2' }[f]; }
 oscuro.addEventListener('change', ponFondo);
 let reg = null; const hay = () => reg?.waiting && reg.active;
 if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((r) => { reg = r; if (hay()) H.version(); r.addEventListener('updatefound', () => { const n = r.installing; n?.addEventListener('statechange', () => { if (n.state === 'installed' && r.active && !$('dialog[open]')) setTimeout(() => { if (hay()) H.version(); }, 80); }); }); }).catch(() => {});
@@ -177,7 +180,7 @@ let visto = Date.now(); document.addEventListener('visibilitychange', () => { if
 setInterval(() => { if (!document.hidden && !estado && vista === 'inicio' && lugar && !$('dialog[open]')) pinta(); }, 6e4);
 Cristal.monta(PEST.map(([k, n, t]) => `<a href="#${k === 'inicio' ? '' : k}" draggable="false">${ico(n)}<span>${t}</span></a>`).join(''), (i) => ve(PEST[i][0]));
 ponFondo();
-fetch('parroquias.json').then((r) => r.json()).then((j) => { fijas = j; }).catch(() => {}).finally(() => { pinta(); if (lugar?.gps && lee('gps')) localizaEnFondo(); $('#marca-inicial')?.classList.add('salida'); setTimeout(() => $('#marca-inicial')?.remove(), 420); });
+fetch('parroquias.json').then((r) => r.json()).then((j) => { fijas = j; }).catch(() => {}).finally(() => { pinta(); if (lugar?.gps && lee('gps')) localizaEnFondo(); setTimeout(() => { $('#marca-inicial')?.classList.add('salida'); setTimeout(() => $('#marca-inicial')?.remove(), 390); }, Math.max(0, 800 - (performance.now() - (window.comienzo || 0)))); });
 // Al abrir se enseña lo último y se actualiza por detrás, sin pantalla de espera.
 function localizaEnFondo() { const n = ++turno; navigator.geolocation?.getCurrentPosition(({ coords: c }) => { if (n === turno) carga({ la: c.latitude, lo: c.longitude, n: '', gps: true }); }, () => {}, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }); }
 })();
