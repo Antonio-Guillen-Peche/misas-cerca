@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.0.1', D = Datos;
+const VERSION = '1.0.2', D = Datos;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -14,6 +14,7 @@ const ico = (n, lleno) => `<svg viewBox="0 0 24 24" aria-hidden="true" class="ic
 const SIMBOLO = '<svg class="simbolo" viewBox="-62 -50 124 100" aria-hidden="true"><path d="M-36 42V8L0-16 36 8V42ZM-9 42V26a9 9 0 0 1 18 0V42" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M0-46V-22M-9-37H9" fill="none" stroke="var(--gold)" stroke-width="8" stroke-linecap="round"/></svg>';
 let aj = { fondo: 'auto', desenfoque: true, mapas: 'auto', orden: 'distancia', ...lee('ajustes', {}) };
 let fijas = [], lugar = lee('lugar', null), crudas = lee('mapa', []), radio = lee('radio', 0), estado = '', fallo = '', turno = 0;
+const MISAL = 'antonio-guillen-peche.github.io/MisalRomano/react/v2/', IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 let guardadas = lee('guardadas', []), mios = lee('mios', {});
 
 /* ---------- textos ---------- */
@@ -35,12 +36,14 @@ function lista() {
 const buscaP = (id) => { const p = lista().find((x) => x.id === id) || guardadas.map(con).find((x) => x.id === id); if (p && lugar && p.k == null) p.k = D.km(lugar, p); return p; };
 
 /* ---------- mapa abierto: OpenStreetMap ---------- */
-const SERVIDORES = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
-async function pide(url, op = {}, seg = 18) { const c = new AbortController(), t = setTimeout(() => c.abort(), seg * 1000); try { const r = await fetch(url, { ...op, signal: c.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); } }
+const SERVIDORES = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+async function pide(url, op = {}, seg = 18, c = new AbortController()) { const t = setTimeout(() => c.abort(), seg * 1000); try { const r = await fetch(url, { ...op, signal: c.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); } }
 async function iglesias(l, r) { // el sitio se manda redondeado a unos 100 m
-  const q = `[out:json][timeout:15];nwr[amenity=place_of_worship][religion=christian](around:${r * 1000},${l.la.toFixed(3)},${l.lo.toFixed(3)});out center tags 400;`; let e;
-  for (const s of SERVIDORES) try { const j = await pide(s, { method: 'POST', body: new URLSearchParams({ data: q }) }); if (j.remark && !j.elements?.length) throw new Error(j.remark); return j.elements || []; } catch (x) { e = x; }
-  throw e;
+  const q = `[out:json][timeout:15];nwr[amenity=place_of_worship][religion=christian](around:${r * 1000},${l.la.toFixed(3)},${l.lo.toFixed(3)});out center tags 400;`, C = [];
+  // Si el primer servidor falla o tarda más de 4 segundos, se pregunta también al segundo. Vale la primera respuesta.
+  const uno = async (s) => { const c = new AbortController(); C.push(c); const j = await pide(s, { method: 'POST', body: new URLSearchParams({ data: q }) }, 25, c); if (j.remark && !j.elements?.length) throw new Error(j.remark); return j.elements || []; };
+  const a = uno(SERVIDORES[0]), b = new Promise((s, n) => { let ya = false; const va = () => { if (!ya) { ya = true; uno(SERVIDORES[1]).then(s, n); } }, t = setTimeout(va, 4000); a.then(() => { clearTimeout(t); ya = true; }, va); });
+  try { return await Promise.any([a, b]); } finally { C.forEach((c) => c.abort()); }
 }
 async function carga(l, r0) {
   const n = ++turno, mismo = lugar && D.km(lugar, l) < 2; lugar = l; guarda('lugar', l); if (!mismo) crudas = []; estado = 'busca'; fallo = ''; radio = r0 || radio || 5; pinta();
@@ -89,7 +92,7 @@ const V = {
   },
   buscar: () => `<form class="sbox" role="search">${ico('buscar')}<input id="q" type="search" placeholder="Pueblo, ciudad o dirección" aria-label="Pueblo, ciudad o dirección" autocomplete="off" enterkeyhint="search"></form><p class="intro" id="qn" role="status">Escribe el sitio y toca Buscar en el teclado.</p><div class="list" id="lq" style="margin-top:14px;overflow:hidden" hidden></div><button class="negro" data-gps>${ico('cerca')}Cerca de mí</button>`,
   guardadas() { const L = guardadas.map((g) => { const p = con({ ...g, ...(fijas.find((f) => f.id === g.id) || {}), ...(fijas.some((f) => f.id === g.id) ? { fija: 1 } : {}) }); if (lugar) p.k = D.km(lugar, p); p.x = D.proxima(p, new Date()); return p; }); return L.length ? `<div class="lh">Tus parroquias</div><div class="list" style="overflow:hidden">${L.map(fila).join('')}</div><p class="pie-ajustes">Se ven también sin conexión.</p>` : `<div class="vacio">${ico('marca')}<p>Aún no hay parroquias guardadas.</p><p class="intro">Abre una iglesia y toca Guardar.</p></div>`; },
-  ajustes: () => `<div class="em-menu em-ajustes"><section class="em-menu em-grupo"><h2>Opciones</h2><div class="em-lista">${[['mapa', 'Fondo y mapas', 'aa'], ['info', 'De dónde salen los horarios', 'fuentes'], ['actualizar', 'Buscar actualizaciones', 'version'], ['instalar', 'Instalación y uso sin conexión', 'instalar']].map(([i, t, a]) => `<button type="button" class="em-fila" data-hoja="${a}">${emi(i)}<span>${t}</span>${emi('der')}</button>`).join('')}<a class="em-fila" href="https://antonio-guillen-peche.github.io/MisalRomanoMovil/" target="_blank" rel="noopener">${emi('libro')}<span>Abrir el Misal</span>${emi('der')}</a></div></section><p class="em-pie">Versión ${VERSION}</p>
+  ajustes: () => `<div class="em-menu em-ajustes"><section class="em-menu em-grupo"><h2>Opciones</h2><div class="em-lista">${[['mapa', 'Fondo y mapas', 'aa'], ['info', 'De dónde salen los horarios', 'fuentes'], ['actualizar', 'Buscar actualizaciones', 'version'], ['instalar', 'Instalación y uso sin conexión', 'instalar']].map(([i, t, a]) => `<button type="button" class="em-fila" data-hoja="${a}">${emi(i)}<span>${t}</span>${emi('der')}</button>`).join('')}<a class="em-fila" ${IOS ? `href="webapp://${MISAL}" data-misal` : `href="https://${MISAL}" target="_blank" rel="noopener"`}>${emi('libro')}<span>Abrir el Misal</span>${emi('der')}</a></div></section><p class="em-pie">Versión ${VERSION}</p>
     <section class="em-menu em-grupo"><h2>Menús emergentes</h2><div class="em-lista"><label class="em-fila"><span>Desenfocar el fondo<small>Si lo desactivas, el fondo se oscurecerá.</small></span><input type="checkbox" role="switch" data-des ${aj.desenfoque ? 'checked' : ''} aria-label="Desenfocar el fondo"></label></div></section></div>`,
 };
 function pinta(paso) {
@@ -154,6 +157,8 @@ document.addEventListener('click', (e) => {
   if ('gps' in d) { if (vista === 'inicio' && lugar && !lugar.gps && x.closest('.titulo-explorar')) carga(lugar, radio); else localiza(); } else if ('otra' in d) carga(lugar, radio); else if ('lejos' in d) carga(lugar, { 5: 12, 12: 25 }[radio || 5] || 50);
   else if (d.orden) { aj.orden = d.orden; guarda('ajustes', aj); pinta(); } else if (d.p) abreP(d.p); else if (d.hoja) H[d.hoja](); else if (d.sitio) { radio = 0; const s = JSON.parse(d.sitio); location.hash = ''; carga(s); }
 });
+// webapp:// abre el Misal instalado. Si no está en la pantalla de inicio, iOS no hace nada: se ofrece abrirlo en el navegador.
+document.addEventListener('click', (e) => { if (!e.target.closest('[data-misal]')) return; let fuera = false; const f = () => { fuera = true; }; addEventListener('blur', f, { once: true }); document.addEventListener('visibilitychange', f, { once: true }); setTimeout(() => { if (!fuera && !document.hidden && vista === 'ajustes') hoja('Abrir el Misal', `<p class="em-nota">Si no se ha abierto, es que el Misal no está en tu pantalla de inicio.</p><a class="em-principal" href="https://${MISAL}" target="_blank" rel="noopener" data-cierra>Abrirlo en el navegador</a>`); }, 1800); });
 document.addEventListener('change', (e) => { if (e.target.matches('[data-des]')) { aj.desenfoque = e.target.checked; guarda('ajustes', aj); ponFondo(); } });
 
 /* ---------- fondo, versión y arranque ---------- */
