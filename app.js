@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.1.2', D = Datos;
+const VERSION = '1.1.3', D = Datos;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -154,8 +154,9 @@ const H = {
   instalar: () => hoja('Instalación y uso sin conexión', `<h3>En iPhone y iPad</h3><p class="em-nota">Abre esta página en Safari, toca Compartir y elige «Añadir a pantalla de inicio».</p><h3>En Android</h3><p class="em-nota">En el menú de Chrome, elige «Instalar aplicación».</p><h3>Sin conexión</h3><p class="em-nota">Se ven la última búsqueda y tus parroquias guardadas. Para buscar en otro sitio hace falta internet.</p><button type="button" class="em-principal" data-cierra>Listo</button>`),
   version: () => hoja('Actualizaciones', '<p class="em-nota" role="status">Buscando actualizaciones…</p><div data-b></div>', async (h, q) => {
     const di = (t, b = '') => { q('.em-nota').textContent = t; q('[data-b]').innerHTML = b; };
-    if (!hay()) try { if (!reg) throw 0; await reg.update(); const n = reg.installing; if (n) await new Promise((s) => { n.addEventListener('statechange', () => { if (n.state !== 'installing') s(); }); setTimeout(s, 30000); }); } catch { return di('No se pudo comprobar la versión. Revisa la conexión.'); }
-    if (!hay()) return di(`Tienes la última versión. Misas cerca ${VERSION}.`); di('Hay una actualización disponible. Tus parroquias y horarios se conservan.', '<button type="button" class="em-principal">Actualizar ahora</button>');
+    const cerrar = '<button type="button" class="em-principal" data-cierra>Cerrar</button>', tope = (p, s) => Promise.race([p, new Promise((_, n) => setTimeout(() => n(new Error('tarda')), s * 1000))]);
+    if (!hay()) try { if (navigator.onLine === false) throw 0; reg ||= await tope(navigator.serviceWorker.ready, 6); await tope(reg.update(), 12); const n = reg.installing; if (n) await new Promise((s) => { n.addEventListener('statechange', () => { if (n.state !== 'installing') s(); }); setTimeout(s, 30000); }); } catch { return di(`No se ha podido comprobar si hay actualizaciones. Revisa la conexión y prueba otra vez. Tienes la versión ${VERSION}.`, cerrar); }
+    if (!hay()) return di(`No hay actualizaciones. Ya tienes la última versión, la ${VERSION}.`, cerrar); di('Hay una actualización disponible. Tus parroquias y horarios se conservan.', '<button type="button" class="em-principal">Actualizar ahora</button>');
     q('[data-b] button').onclick = () => { di('Actualizando…'); navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true }); reg.waiting.postMessage({ type: 'INSTALAR' }); };
   }),
 };
