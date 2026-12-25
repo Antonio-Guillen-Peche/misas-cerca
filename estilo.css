@@ -1801,3 +1801,4 @@ body::after{height:calc(46px + var(--relleno));background:linear-gradient(transp
 .em-menu .campo input{flex:1;min-width:0;height:46px;padding:0 14px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);font:600 16px/1 var(--fu)}
 .gira{width:34px;height:34px;margin:0 auto 14px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--app);animation:gira .9s linear infinite}@keyframes gira{to{transform:rotate(1turn)}}
 a.em-fila,a.em-enlace,a.em-principal{text-decoration:none}
+.pasos{margin:14px 0 20px;padding-left:24px;font:560 15.5px/1.5 var(--fu)}.pasos li{padding:5px 0 5px 4px}.pasos li::marker{color:var(--app);font-weight:760}
