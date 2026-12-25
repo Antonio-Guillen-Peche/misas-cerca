@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.2.1', D = Datos;
+const VERSION = '1.2.2', D = Datos;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -135,88 +135,139 @@ function arrastrarFicha(dialogo) {
   const tirador = cabecera.querySelector('.tirador-ficha');
   const contenido = dialogo.querySelector('.em-contenido');
   const reducir = matchMedia('(prefers-reduced-motion: reduce)');
+  const movil = () => tirador.getClientRects().length > 0;
   const ampliada = () => dialogo.hasAttribute('data-ampliada');
-  const ampliable = () => contenido.scrollHeight > contenido.clientHeight + 1;
-  let dedo, animacion, cerrando = false, omitirClic = false;
+  let dedo, posiciones, animacion, destinoPendiente, fotograma = 0, omitirClic = false;
 
   function etiquetar() {
     const abierta = ampliada();
+    const ampliable = posiciones ? posiciones.media - posiciones.arriba > 1 : contenido.scrollHeight > contenido.clientHeight + 1;
     tirador.setAttribute('aria-expanded', String(abierta));
-    tirador.setAttribute('aria-label', abierta ? 'Reducir ficha' : ampliable() ? 'Ampliar ficha' : 'Cerrar ficha');
+    tirador.setAttribute('aria-label', abierta ? 'Reducir ficha' : ampliable ? 'Ampliar ficha' : 'Cerrar ficha');
   }
-  function asentar(ampliar, cerrar = false) {
-    const anterior = superficie.getBoundingClientRect();
-    animacion?.cancel();
-    dialogo.toggleAttribute('data-ampliada', ampliar);
-    superficie.style.removeProperty('--ficha-arrastre');
-    superficie.style.removeProperty('--ficha-bajada');
-    etiquetar();
-    const nueva = superficie.getBoundingClientRect();
-    const bajada = anterior.bottom - nueva.bottom;
-    cerrando = cerrar;
-
-    if (reducir.matches || (Math.abs(anterior.height - nueva.height) < 1 && Math.abs(bajada) < 1 && !cerrar)) {
-      animacion = null;
-      if (cerrar) dialogo.close();
-      return;
+  const trasladar = (y) => `translate3d(0, ${y - posiciones.arriba}px, 0)`;
+  function preparar() {
+    const actual = superficie.getBoundingClientRect().top;
+    animacion?.cancel(); animacion = null; destinoPendiente = null;
+    if (!posiciones) {
+      const abierta = ampliada(), scroll = contenido.scrollTop;
+      dialogo.removeAttribute('data-ampliada');
+      const media = superficie.getBoundingClientRect().top;
+      dialogo.setAttribute('data-deslizando', '');
+      const entera = superficie.getBoundingClientRect();
+      posiciones = { arriba: entera.top, media, cierre: entera.bottom + 16 };
+      dialogo.toggleAttribute('data-ampliada', abierta);
+      contenido.scrollTop = scroll;
     }
-    const movimiento = superficie.animate([
-      { maxHeight: `${anterior.height}px`, transform: `translateY(${bajada}px)` },
-      { maxHeight: `${nueva.height}px`, transform: `translateY(${cerrar ? nueva.height + 16 : 0}px)` },
-    ], { duration: cerrar ? 180 : 240, easing: 'cubic-bezier(.22,.75,.22,1)', fill: 'both' });
-    animacion = movimiento;
-    movimiento.onfinish = () => {
-      if (cerrar) dialogo.close();
-      movimiento.cancel();
-      animacion = null;
-    };
+    superficie.style.transform = trasladar(actual);
+    return actual;
+  }
+  function fijar(destino) {
+    if (destino === 'cierre') dialogo.close();
+    animacion?.cancel(); animacion = null; destinoPendiente = null; posiciones = null;
+    dialogo.toggleAttribute('data-ampliada', destino === 'arriba');
+    dialogo.removeAttribute('data-deslizando');
+    superficie.style.removeProperty('transform');
+    if (dialogo.open) etiquetar();
+  }
+  function asentar(destino, desde) {
+    const hasta = posiciones[destino], distancia = Math.abs(hasta - desde);
+    if (reducir.matches || distancia < 1) return fijar(destino);
+    destinoPendiente = destino;
+    animacion = superficie.animate([
+      { transform: trasladar(desde) }, { transform: trasladar(hasta) },
+    ], { duration: Math.min(355, 210 + distancia * .55), easing: 'cubic-bezier(.24,.57,.34,1)', fill: 'both' });
+    animacion.onfinish = () => fijar(destino);
+  }
+
+  function empezar(id, x, y, tiempo, desdeContenido = false) {
+    if (dedo || !movil()) return false;
+    omitirClic = false;
+    dedo = { id, x, y, tiempo, ultimaY: y, velocidad: 0, desdeContenido, arrastra: false };
+    return true;
+  }
+  function mover(x, y, tiempo) {
+    const dy = y - dedo.y, dx = x - dedo.x;
+    if (!dedo.arrastra) {
+      if (Math.max(Math.abs(dy), Math.abs(dx)) < 5) return false;
+      omitirClic = true;
+      if (Math.abs(dx) >= Math.abs(dy) || (dedo.desdeContenido && dy < 0)) { dedo = null; return false; }
+      const enMovimiento = !!animacion;
+      dedo.inicio = preparar() - (enMovimiento ? dy : 0);
+      dedo.arrastra = true;
+    }
+    const intervalo = Math.max(8, tiempo - dedo.tiempo);
+    const velocidad = (y - dedo.ultimaY) / intervalo;
+    dedo.velocidad = (dedo.velocidad + velocidad) / 2;
+    dedo.ultimaY = y; dedo.tiempo = tiempo;
+    dedo.posicion = Math.min(posiciones.cierre, Math.max(posiciones.arriba, dedo.inicio + dy));
+    if (!fotograma) fotograma = requestAnimationFrame(() => {
+      fotograma = 0;
+      if (dedo?.arrastra) superficie.style.transform = trasladar(dedo.posicion);
+    });
+    return true;
+  }
+  function soltar(tiempo, cancelado = false) {
+    const gesto = dedo; dedo = null;
+    if (!gesto?.arrastra) return;
+    cancelAnimationFrame(fotograma); fotograma = 0;
+    const actual = superficie.getBoundingClientRect().top;
+    const { arriba, media, cierre } = posiciones;
+    const { posicion, velocidad } = gesto;
+    const impulso = tiempo - gesto.tiempo < 85 ? Math.max(-105, Math.min(105, velocidad * 115)) : 0;
+    const prevista = posicion + impulso;
+    const distancia = Math.min(94, (media - arriba) / 2);
+    let destino = ampliada() ? 'arriba' : 'media';
+    if (!cancelado) {
+      const umbral = ampliada() ? arriba + distancia : media - distancia;
+      destino = media - arriba > 1 && prevista < umbral ? 'arriba' : 'media';
+      if (posicion > media + 18 && prevista >= media + Math.min(108, (cierre - media) * .28)) destino = 'cierre';
+    }
+    asentar(destino, actual);
   }
 
   cabecera.addEventListener('pointerdown', (e) => {
     if (!e.isPrimary || e.button !== 0 || dedo) return;
     omitirClic = false;
-    if (cerrando || animacion || e.target.closest('[data-cierra]') || !tirador.getClientRects().length) return;
-    dedo = { id: e.pointerId, x: e.clientX, y: e.clientY, instante: e.timeStamp,
-      alto: superficie.offsetHeight, ampliada: ampliada(), ampliable: ampliable(), arrastra: false };
-    e.target.setPointerCapture(e.pointerId);
+    if (!e.target.closest('[data-cierra]') && empezar(e.pointerId, e.clientX, e.clientY, e.timeStamp)) e.target.setPointerCapture(e.pointerId);
   });
+  const esPuntero = (e) => dedo && !dedo.desdeContenido && e.pointerId === dedo.id;
   cabecera.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== dedo?.id) return;
-    const dy = e.clientY - dedo.y, dx = e.clientX - dedo.x;
-    if (!dedo.arrastra) {
-      if (Math.max(Math.abs(dy), Math.abs(dx)) < 8) return;
-      omitirClic = true;
-      if (Math.abs(dx) >= Math.abs(dy)) { dedo = null; return; }
-      dedo.arrastra = true;
-    }
-    const bajada = dedo.ampliada ? 0 : Math.max(0, dy);
-    superficie.style.setProperty('--ficha-arrastre', `${dedo.alto - dy + bajada}px`);
-    superficie.style.setProperty('--ficha-bajada', `${bajada}px`);
+    if (esPuntero(e)) mover(e.clientX, e.clientY, e.timeStamp);
   });
   cabecera.addEventListener('pointerup', (e) => {
-    if (e.pointerId !== dedo?.id) return;
-    const inicio = dedo; dedo = null;
-    if (!inicio.arrastra) return;
-    const dy = e.clientY - inicio.y;
-    const rapido = Math.abs(dy) / Math.max(1, e.timeStamp - inicio.instante) > .55;
-    const distancia = rapido ? 26 : 52;
-    const abierta = inicio.ampliada ? dy < distancia : inicio.ampliable && dy <= -distancia;
-    asentar(abierta, !inicio.ampliada && dy >= (rapido ? 48 : 88));
+    if (esPuntero(e)) soltar(e.timeStamp);
   });
-  function cancelar() {
-    const inicio = dedo; dedo = null;
-    if (inicio?.arrastra) asentar(inicio.ampliada);
+  for (const evento of ['pointercancel', 'lostpointercapture']) {
+    cabecera.addEventListener(evento, (e) => { if (esPuntero(e)) soltar(e.timeStamp, true); });
+  }
+
+  // Desde el principio de la lista, tirar hacia abajo mueve la ficha.
+  // El navegador sigue haciendo el scroll del contenido en los demás casos.
+  contenido.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || contenido.scrollTop > 0 || e.target.closest('button, a')) return;
+    const t = e.touches[0]; empezar(t.identifier, t.clientX, t.clientY, e.timeStamp, true);
+  }, { passive: true });
+  contenido.addEventListener('touchmove', (e) => {
+    if (!dedo?.desdeContenido) return;
+    if (!e.cancelable || e.touches.length !== 1) return soltar(e.timeStamp, true);
+    const t = e.touches[0];
+    if (mover(t.clientX, t.clientY, e.timeStamp)) e.preventDefault();
+  }, { passive: false });
+  for (const evento of ['touchend', 'touchcancel']) {
+    contenido.addEventListener(evento, (e) => {
+      if (dedo?.desdeContenido) soltar(e.timeStamp, evento === 'touchcancel');
+    }, { passive: true });
   }
   function ajustarAlGirar() {
-    cancelar();
-    etiquetar();
-  }
-  for (const evento of ['pointercancel', 'lostpointercapture']) {
-    cabecera.addEventListener(evento, (e) => { if (e.pointerId === dedo?.id) cancelar(); });
+    dedo = null;
+    cancelAnimationFrame(fotograma); fotograma = 0;
+    fijar(destinoPendiente || (ampliada() ? 'arriba' : 'media'));
   }
   addEventListener('resize', ajustarAlGirar);
   dialogo.addEventListener('close', () => {
     removeEventListener('resize', ajustarAlGirar);
+    cancelAnimationFrame(fotograma);
     animacion?.cancel();
   }, { once: true });
   cabecera.addEventListener('click', (e) => {
@@ -225,12 +276,13 @@ function arrastrarFicha(dialogo) {
   }, true);
   tirador.addEventListener('focus', etiquetar);
   tirador.addEventListener('click', () => {
-    if (cerrando) return;
-    if (ampliada()) return asentar(false);
-    const mostrarMas = ampliable();
-    asentar(mostrarMas, !mostrarMas);
+    if (destinoPendiente === 'cierre') return;
+    const reducida = destinoPendiente ? destinoPendiente === 'media' : !ampliada();
+    const actual = preparar();
+    asentar(reducida ? (posiciones.media - posiciones.arriba > 1 ? 'arriba' : 'cierre') : 'media', actual);
   });
   etiquetar();
+  if (movil() && !reducir.matches) asentar('media', preparar() + 38);
 }
 function filasHorario(p) { // agrupa los días seguidos con las mismas horas
   const hoy = new Date(), t = D.tabla(p, hoy); if (!t) return ''; const F = [], orden = [1, 2, 3, 4, 5, 6, 0], di = (i) => i === 0 ? 'Domingos y festivos' : D.DIAS[i];
