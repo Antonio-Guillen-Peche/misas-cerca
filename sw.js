@@ -1,5 +1,5 @@
 // Generado por publicar.py. No editar.
-const CACHE = 'misas-cerca:0901929603b2';
+const CACHE = 'misas-cerca:292fff1a42fe';
 const ARCHIVOS = ["./", "app.js", "borde-ios.js", "cristal.js", "datos.js", "estilo.css", "icon-180.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "letra/manrope.woff2", "manifest.webmanifest", "parroquias.json"];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARCHIVOS.map((r) => new Request(new URL(r, self.registration.scope), { cache: 'reload' }))))));
 self.addEventListener('message', (e) => { if (e.data?.type === 'INSTALAR') e.waitUntil(self.skipWaiting()); });
