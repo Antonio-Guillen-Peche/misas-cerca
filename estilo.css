@@ -1815,14 +1815,14 @@ a.em-fila,a.em-enlace,a.em-principal{text-decoration:none}
     background: transparent;
     border-radius: 28px 28px 0 0;
     box-shadow: none;
+    animation: none;
   }
-  dialog.ficha-iglesia[data-ampliada] { --ficha-altura: var(--ficha-limite); }
+  dialog.ficha-iglesia:is([data-ampliada], [data-deslizando]) { --ficha-altura: var(--ficha-limite); }
   .ficha-iglesia .em-superficie {
-    max-height: clamp(var(--ficha-media), var(--ficha-arrastre, var(--ficha-altura)), var(--ficha-limite));
+    max-height: var(--ficha-altura);
     padding-bottom: max(15px, var(--pie));
     background: var(--em-papel);
     box-shadow: 0 -1px 0 var(--em-linea), 0 -7px 25px #15143006;
-    transform: translateY(var(--ficha-bajada, 0px));
   }
   .ficha-cabecera { touch-action: none; }
   .ficha-cabecera .em-titulo { min-height: 48px; padding-block: 0 6px; }
