@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.1.0', D = Datos;
+const VERSION = '1.1.1', D = Datos;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -25,6 +25,8 @@ const llega = (k) => { const v = D.viaje(k); return `unos ${v.min} min ${v.pie ?
 const nTel = (t) => { const n = t.replace(/[^\d+]/g, ''); return /^[6789]\d{8}$/.test(n) ? '+34' + n : n; };
 function rutaA(p) { const q = p.fija ? p.d : `${p.la},${p.lo}`, apple = aj.mapas === 'apple' || (aj.mapas === 'auto' && /iPhone|iPad|Macintosh/.test(navigator.userAgent)); return apple ? `https://maps.apple.com/?daddr=${encodeURIComponent(q)}` : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`; }
 const enMapa = (p) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([p.n, p.d || p.v || `${p.la},${p.lo}`].join(', '))}`;
+// Solo se enlaza: Misas.org no permite usar sus horarios en otra web sin su consentimiento.
+const enMisasOrg = (p) => p.mo ? 'https://misas.org/p/' + p.mo : `https://www.google.com/search?q=${encodeURIComponent(`site:misas.org ${p.n} ${p.v || p.d || (lugar?.gps ? '' : lugar?.n) || ''}`.trim())}`;
 const enRed = (p) => `https://www.google.com/search?q=${encodeURIComponent(`horario de misas ${p.n} ${p.v || p.d || lugar?.n || ''}`.trim())}`;
 
 /* ---------- la lista ---------- */
@@ -131,7 +133,7 @@ function abreP(id) {
   hoja(p.n, `<p class="dir"><span data-dir>${esc(p.d || (p.v ? p.v : 'Buscando la dirección…'))}</span>${p.tel ? `<small>Teléfono ${esc(p.tel)}</small>` : '<small>Teléfono: no consta</small>'}${p.k != null ? `<small>A ${dist(p.k)}</small>` : ''}${p.sin ? '<small>El mapa no indica si es católica.</small>' : ''}</p>
     <div class="tres"><a href="${esc(rutaA(p))}" target="_blank" rel="noopener">${emi('ruta')}Cómo llegar</a>${p.tel ? `<a href="tel:${esc(nTel(p.tel))}">${emi('tel')}Llamar</a>` : `<a href="${esc(enMapa(p))}" target="_blank" rel="noopener">${emi('tel')}Buscar teléfono</a>`}<button type="button" data-guarda aria-pressed="${es}">${emi('marca')}<span>${es ? 'Guardada' : 'Guardar'}</span></button></div>
     <h3>Misas${est && !p.mio ? ` · horario de ${est}` : ''}</h3>${tb}${sin}${D.especial(hoy) ? `<p class="em-nota"><b>Hoy es ${esc(D.especial(hoy))}: el horario puede ser distinto.</b></p>` : ''}${fuente}
-    <a class="em-enlace" href="${esc(enRed(p))}" target="_blank" rel="noopener">Buscar el horario en internet${emi('der')}</a>${p.web ? `<a class="em-enlace" href="${esc(p.web)}" target="_blank" rel="noopener">Web de la parroquia${emi('der')}</a>` : ''}<button type="button" class="em-enlace" data-edita>${tb ? 'Corregir el horario' : 'Apuntar el horario'}${emi('lapiz')}</button>`, async (d, q) => {
+    <a class="em-enlace" href="${esc(enMisasOrg(p))}" target="_blank" rel="noopener">Cotejar en Misas.org${emi('der')}</a><a class="em-enlace" href="${esc(enRed(p))}" target="_blank" rel="noopener">Buscar el horario en internet${emi('der')}</a>${p.web ? `<a class="em-enlace" href="${esc(p.web)}" target="_blank" rel="noopener">Web de la parroquia${emi('der')}</a>` : ''}<button type="button" class="em-enlace" data-edita>${tb ? 'Corregir el horario' : 'Apuntar el horario'}${emi('lapiz')}</button>`, async (d, q) => {
     q('[data-guarda]').onclick = (e) => { const b = e.currentTarget, i = guardadas.findIndex((g) => g.id === id); if (i >= 0) guardadas.splice(i, 1); else { const { k, x, y, mio, cm, ...g } = p; guardadas.push(g); } guarda('guardadas', guardadas); b.setAttribute('aria-pressed', i < 0); b.lastChild.textContent = i < 0 ? 'Guardada' : 'Guardar'; if (vista === 'guardadas') pinta(); };
     q('[data-edita]').onclick = () => edita(p);
     if (!p.d) { const c = lee('dir', {}); let t = c[id]; if (!t) try { const a = (await pide(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=es&lat=${p.la}&lon=${p.lo}`)).address || {}, v = a.village || a.town || a.city || a.municipality || ''; t = [[a.road || a.pedestrian || a.square, a.house_number].filter(Boolean).join(', '), [a.postcode, v].filter(Boolean).join(' ')].filter(Boolean).join(', '); if (t) { c[id] = t; guarda('dir', c); } } catch {} const s = q('[data-dir]'); if (s) s.textContent = t ? t + ' (aproximada)' : p.v || 'Dirección: no consta'; }
