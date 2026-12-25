@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.2.0', D = Datos;
+const VERSION = '1.2.1', D = Datos;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -116,11 +116,121 @@ function pinta(paso) {
 addEventListener('hashchange', () => pinta('tab'));
 
 /* ---------- hojas ---------- */
-function hoja(titulo, html, monta) {
+function hoja(titulo, html, monta, { deslizable = false } = {}) {
   $('dialog[open]')?.close(); const d = document.createElement('dialog'); d.className = 'em-menu em-hoja'; d.setAttribute('aria-labelledby', 'th');
-  d.innerHTML = `<span class="color-estado-dialogo" aria-hidden="true"></span><div class="em-superficie"><div class="em-titulo"><h2 id="th" tabindex="-1">${esc(titulo)}</h2><button type="button" aria-label="Cerrar ventana" data-cierra>${emi('cerrar')}</button></div><div class="em-contenido">${html}</div></div>`;
+  const cabecera = `<div class="em-titulo"><h2 id="th" tabindex="-1">${esc(titulo)}</h2><button type="button" aria-label="Cerrar ventana" data-cierra>${emi('cerrar')}</button></div>`;
+  const contenido = deslizable
+    ? `<div class="ficha-cabecera"><button type="button" class="tirador-ficha" aria-label="Ampliar ficha" aria-expanded="false" aria-controls="contenido-ficha"></button>${cabecera}</div><div class="em-contenido" id="contenido-ficha">${html}</div>`
+    : `${cabecera}<div class="em-contenido">${html}</div>`;
+  d.innerHTML = `<span class="color-estado-dialogo" aria-hidden="true"></span><div class="em-superficie">${contenido}</div>`;
+  if (deslizable) d.classList.add('ficha-iglesia');
   document.body.append(d); d.addEventListener('close', () => { d.remove(); if (!$('dialog[open]')) raiz.style.overflow = ''; }); d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-cierra]')) d.close(); });
-  d.showModal(); d.querySelector('h2').focus({ preventScroll: true }); raiz.style.overflow = 'hidden'; monta?.(d, (s) => d.querySelector(s)); return d;
+  d.showModal(); d.querySelector('h2').focus({ preventScroll: true }); raiz.style.overflow = 'hidden';
+  if (deslizable) arrastrarFicha(d);
+  monta?.(d, (s) => d.querySelector(s)); return d;
+}
+function arrastrarFicha(dialogo) {
+  const superficie = dialogo.querySelector('.em-superficie');
+  const cabecera = dialogo.querySelector('.ficha-cabecera');
+  const tirador = cabecera.querySelector('.tirador-ficha');
+  const contenido = dialogo.querySelector('.em-contenido');
+  const reducir = matchMedia('(prefers-reduced-motion: reduce)');
+  const ampliada = () => dialogo.hasAttribute('data-ampliada');
+  const ampliable = () => contenido.scrollHeight > contenido.clientHeight + 1;
+  let dedo, animacion, cerrando = false, omitirClic = false;
+
+  function etiquetar() {
+    const abierta = ampliada();
+    tirador.setAttribute('aria-expanded', String(abierta));
+    tirador.setAttribute('aria-label', abierta ? 'Reducir ficha' : ampliable() ? 'Ampliar ficha' : 'Cerrar ficha');
+  }
+  function asentar(ampliar, cerrar = false) {
+    const anterior = superficie.getBoundingClientRect();
+    animacion?.cancel();
+    dialogo.toggleAttribute('data-ampliada', ampliar);
+    superficie.style.removeProperty('--ficha-arrastre');
+    superficie.style.removeProperty('--ficha-bajada');
+    etiquetar();
+    const nueva = superficie.getBoundingClientRect();
+    const bajada = anterior.bottom - nueva.bottom;
+    cerrando = cerrar;
+
+    if (reducir.matches || (Math.abs(anterior.height - nueva.height) < 1 && Math.abs(bajada) < 1 && !cerrar)) {
+      animacion = null;
+      if (cerrar) dialogo.close();
+      return;
+    }
+    const movimiento = superficie.animate([
+      { maxHeight: `${anterior.height}px`, transform: `translateY(${bajada}px)` },
+      { maxHeight: `${nueva.height}px`, transform: `translateY(${cerrar ? nueva.height + 16 : 0}px)` },
+    ], { duration: cerrar ? 180 : 240, easing: 'cubic-bezier(.22,.75,.22,1)', fill: 'both' });
+    animacion = movimiento;
+    movimiento.onfinish = () => {
+      if (cerrar) dialogo.close();
+      movimiento.cancel();
+      animacion = null;
+    };
+  }
+
+  cabecera.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || e.button !== 0 || dedo) return;
+    omitirClic = false;
+    if (cerrando || animacion || e.target.closest('[data-cierra]') || !tirador.getClientRects().length) return;
+    dedo = { id: e.pointerId, x: e.clientX, y: e.clientY, instante: e.timeStamp,
+      alto: superficie.offsetHeight, ampliada: ampliada(), ampliable: ampliable(), arrastra: false };
+    e.target.setPointerCapture(e.pointerId);
+  });
+  cabecera.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== dedo?.id) return;
+    const dy = e.clientY - dedo.y, dx = e.clientX - dedo.x;
+    if (!dedo.arrastra) {
+      if (Math.max(Math.abs(dy), Math.abs(dx)) < 8) return;
+      omitirClic = true;
+      if (Math.abs(dx) >= Math.abs(dy)) { dedo = null; return; }
+      dedo.arrastra = true;
+    }
+    const bajada = dedo.ampliada ? 0 : Math.max(0, dy);
+    superficie.style.setProperty('--ficha-arrastre', `${dedo.alto - dy + bajada}px`);
+    superficie.style.setProperty('--ficha-bajada', `${bajada}px`);
+  });
+  cabecera.addEventListener('pointerup', (e) => {
+    if (e.pointerId !== dedo?.id) return;
+    const inicio = dedo; dedo = null;
+    if (!inicio.arrastra) return;
+    const dy = e.clientY - inicio.y;
+    const rapido = Math.abs(dy) / Math.max(1, e.timeStamp - inicio.instante) > .55;
+    const distancia = rapido ? 26 : 52;
+    const abierta = inicio.ampliada ? dy < distancia : inicio.ampliable && dy <= -distancia;
+    asentar(abierta, !inicio.ampliada && dy >= (rapido ? 48 : 88));
+  });
+  function cancelar() {
+    const inicio = dedo; dedo = null;
+    if (inicio?.arrastra) asentar(inicio.ampliada);
+  }
+  function ajustarAlGirar() {
+    cancelar();
+    etiquetar();
+  }
+  for (const evento of ['pointercancel', 'lostpointercapture']) {
+    cabecera.addEventListener(evento, (e) => { if (e.pointerId === dedo?.id) cancelar(); });
+  }
+  addEventListener('resize', ajustarAlGirar);
+  dialogo.addEventListener('close', () => {
+    removeEventListener('resize', ajustarAlGirar);
+    animacion?.cancel();
+  }, { once: true });
+  cabecera.addEventListener('click', (e) => {
+    if (!omitirClic || !e.detail) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
+  tirador.addEventListener('focus', etiquetar);
+  tirador.addEventListener('click', () => {
+    if (cerrando) return;
+    if (ampliada()) return asentar(false);
+    const mostrarMas = ampliable();
+    asentar(mostrarMas, !mostrarMas);
+  });
+  etiquetar();
 }
 function filasHorario(p) { // agrupa los días seguidos con las mismas horas
   const hoy = new Date(), t = D.tabla(p, hoy); if (!t) return ''; const F = [], orden = [1, 2, 3, 4, 5, 6, 0], di = (i) => i === 0 ? 'Domingos y festivos' : D.DIAS[i];
@@ -138,7 +248,7 @@ function abreP(id) {
     q('[data-guarda]').onclick = (e) => { const b = e.currentTarget, i = guardadas.findIndex((g) => g.id === id); if (i >= 0) guardadas.splice(i, 1); else { const { k, x, y, mio, cm, ...g } = p; guardadas.push(g); } guarda('guardadas', guardadas); b.setAttribute('aria-pressed', i < 0); b.lastChild.textContent = i < 0 ? 'Guardada' : 'Guardar'; if (vista === 'guardadas') pinta(); };
     q('[data-edita]').onclick = () => edita(p);
     if (!p.d) { const c = lee('dir', {}); let t = c[id]; if (!t) try { const a = (await pide(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=es&lat=${p.la}&lon=${p.lo}`)).address || {}, v = a.village || a.town || a.city || a.municipality || ''; t = [[a.road || a.pedestrian || a.square, a.house_number].filter(Boolean).join(', '), [a.postcode, v].filter(Boolean).join(' ')].filter(Boolean).join(', '); if (t) { c[id] = t; guarda('dir', c); } } catch {} const s = q('[data-dir]'); if (s) s.textContent = t ? t + ' (aproximada)' : p.v || 'Dirección: no consta'; }
-  });
+  }, { deslizable: true });
 }
 function edita(p) {
   const t = p.mio || D.tabla(p, new Date()) || {}, orden = [1, 2, 3, 4, 5, 6, 0];
