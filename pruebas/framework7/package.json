@@ -1,0 +1,17 @@
+{
+  "name": "misas-cerca-pruebas-framework7",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "node compilar.mjs"
+  },
+  "dependencies": {
+    "framework7": "9.4.0",
+    "framework7-react": "9.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
