@@ -1630,6 +1630,26 @@ dialog.em-hoja::backdrop {background:#1618230f;-webkit-backdrop-filter:none;back
   .em-hoja .em-titulo {min-height:48px;padding-block:10px}
   .em-hoja .em-contenido {padding-top:8px}
 }
+dialog.em-hoja.em-actualizaciones[open] {
+  --em-margen-superior: max(16px, env(safe-area-inset-top));
+  --em-margen-inferior: max(16px, env(safe-area-inset-bottom));
+  inset: var(--em-margen-superior) 0 var(--em-margen-inferior);
+  margin: auto;
+  width: min(420px, calc(100% - 32px));
+  height: fit-content;
+  max-height: calc(100dvh - var(--em-margen-superior) - var(--em-margen-inferior));
+  border-radius: 24px;
+}
+.em-actualizaciones .em-superficie { max-height: inherit; padding-bottom: 16px; }
+.em-actualizaciones .em-titulo { min-height: 56px; padding-block: 12px; }
+.em-actualizaciones .em-contenido { padding-block: 0; }
+.em-actualizaciones p.em-nota {
+  display: grid;
+  align-content: center;
+  min-height: 68px;
+  margin-block: 0;
+  padding-block: 10px;
+}
 @media(max-width:355px) {
   .em-menu .em-titulo h2 {
   outline:none;font-size:18px}
