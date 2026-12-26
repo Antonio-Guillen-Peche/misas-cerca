@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.3.1', D = Datos;
+const VERSION = '1.3.2', D = Datos;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -152,7 +152,10 @@ const V = {
     if (estado === 'sitio' || (estado && !L.length)) return `<div class="vacio" role="status"><div class="gira"></div><p>${estado === 'sitio' ? 'Buscando dónde estás…' : 'Buscando iglesias…'}</p></div>`;
     // Primero, la misa a la que da tiempo a llegar; entre las de la misma media hora, la más cercana.
     const C = L.filter((p) => p.y).sort((a, b) => Math.floor(a.y.t / 18e5) - Math.floor(b.y.t / 18e5) || Number(a.discrepan) - Number(b.discrepan) || Number(!!(b.of || b.mio)) - Number(!!(a.of || a.mio)) || a.k - b.k), m = C[0];
-    const cab = m ? `<section class="lectura-portada"><div class="rotulo-lectura">${m.discrepan ? 'Horario por confirmar' : 'Próxima misa'} ${esc(donde)}</div><div class="titulo-lectura"><h1>${cuando(m.y)}, ${m.y.h}</h1></div><div class="referencia-lectura">${esc([m.n, m.v].filter(Boolean).join(' · '))}</div><p>A ${dist(m.k)}${lugar.gps ? ', ' + llega(m.k) : ' del punto de búsqueda'}. ${m.mio ? 'Horario apuntado por ti.' : `<a href="${esc(m.u)}" target="_blank" rel="noopener">${esc(m.fu === 'Ember' ? 'Ver fuente' : m.fu)}</a>${m.discrepan ? ' · las fuentes indican horas distintas.' : m.of ? '.' : ' · horario orientativo.'}`}</p>
+    const avisoHorario = m?.discrepan ? 'Las fuentes indican horas distintas.' : m?.of ? '' : 'Horario orientativo.';
+    const enlaceHorario = m?.u && m.fu !== 'Ember' ? `<a href="${esc(m.u)}" target="_blank" rel="noopener">${esc(m.fu)}</a>. ` : '';
+    const notaHorario = m?.mio ? 'Horario apuntado por ti.' : enlaceHorario + avisoHorario;
+    const cab = m ? `<section class="lectura-portada"><div class="rotulo-lectura">${m.discrepan ? 'Horario por confirmar' : 'Próxima misa'} ${esc(donde)}</div><div class="titulo-lectura"><h1>${cuando(m.y)}, ${m.y.h}</h1></div><div class="referencia-lectura">${esc([m.n, m.v].filter(Boolean).join(' · '))}</div><p>A ${dist(m.k)}${lugar.gps ? ', ' + llega(m.k) : ' del punto de búsqueda'}. ${notaHorario}</p>
       <div class="continuar"><a href="${esc(rutaA(m))}" target="_blank" rel="noopener">${ico('ruta')}Cómo llegar${ico('flecha')}</a>${m.tel ? `<a class="icono-solo" href="tel:${esc(nTel(m))}" aria-label="Llamar a la parroquia">${ico('tel')}</a>` : ''}<button data-p="${esc(m.id)}" aria-label="Ver el horario completo">${ico('info')}</button></div></section>`
       : `<section class="lectura-portada"><div class="rotulo-lectura">Iglesias ${esc(donde)}</div><div class="titulo-lectura"><h1>${L.length ? 'Sin horario disponible' : 'Sin iglesias católicas encontradas'}</h1></div><p>${L.length ? 'Abre una iglesia para consultar su web o llamar.' : lugar.gps ? 'Prueba a buscar más lejos o por localidad.' : 'Prueba a buscar otra localidad.'}</p></section>`;
     return cab + avisoDia(lugar.pais === 'es' || L.some((p) => p.pais === 'es')) + (fallo ? `<div class="aviso-dia">${ico('aviso')}<span>${esc(fallo)} <button data-otra style="border:0;background:none;padding:0;color:var(--app);font:inherit;font-weight:750">Reintentar</button></span></div>` : '') + `<div class="titulo-explorar"><h2>${L.length} ${L.length === 1 ? 'iglesia católica' : 'iglesias católicas'} ${lugar.gps ? `a ${radio || 5} km` : esc(donde)}</h2><button data-gps style="border:0;background:none;color:var(--app);font:700 14px/1.3 var(--fu);min-height:44px" ${estado ? 'disabled' : ''}>${estado ? 'Buscando…' : 'Actualizar'}</button></div>
