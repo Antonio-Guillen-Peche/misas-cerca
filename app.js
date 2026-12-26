@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.3.8', D = Datos;
+const VERSION = '1.3.9', D = Datos;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
