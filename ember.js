@@ -12,6 +12,10 @@ const Ember = (() => {
     return `${BASE}/churches/near?${parametros}`;
   }
 
+  function urlNombre(q) {
+    return `${BASE}/churches?${new URLSearchParams({ q, kind: 'mass', status: 'active', limit: 12 })}`;
+  }
+
   function formato(zona) {
     if (!formatos.has(zona)) formatos.set(zona, new Intl.DateTimeFormat('en-GB', {
       timeZone: zona, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23',
@@ -32,7 +36,7 @@ const Ember = (() => {
     if (!servicios.length) return null;
     const enlace = /^https:\/\/ember\.dpgu\.me\//.test(iglesia.url || '') ? iglesia.url : `${WEB}/mass-times/`;
     return {
-      id: `ember:${id}`, n: name, v: iglesia.city || '', d: iglesia.address || '', la: lat, lo: lng,
+      id: `ember:${id}`, n: name, v: iglesia.city || '', d: iglesia.address || '', region: iglesia.region || '', la: lat, lo: lng,
       pais: iglesia.countryCode?.toLowerCase() || '', tel: iglesia.phoneE164 || '',
       web: (iglesia.links || []).find((a) => a.kind === 'website' && /^https?:\/\//i.test(a.url))?.url || '',
       catolica: true, horario: { zona: timezone, servicios }, enlaceEmber: enlace,
@@ -104,6 +108,6 @@ const Ember = (() => {
     return null;
   }
 
-  return { urlCerca, normaliza, proxima, calendario };
+  return { urlCerca, urlNombre, normaliza, proxima, calendario };
 })();
 if (typeof module !== 'undefined') module.exports = Ember;

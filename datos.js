@@ -74,11 +74,17 @@ const Datos = (() => {
   const NOMBRE_CATOLICO = /\b(iglesia catolica|parroquia catolica|igreja catolica|paroquia catolica|catholic church|catholic parish|eglise catholique|chiesa cattolica|katholische kirche)\b/;
   const LOCALIDAD = (s) => llano(s || '').replace(/^\d{4,6}\s+/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const SITIOS = ['municipality', 'city', 'town', 'village', 'hamlet', 'borough', 'city_district', 'suburb', 'quarter', 'neighbourhood', 'locality'];
+  const EDIFICIOS_CULTO = new Set(['church', 'chapel', 'cathedral', 'basilica', 'monastery', 'mosque', 'synagogue', 'temple']);
+  const categoria = (x) => x.category || x.class;
+  const esTemploBuscado = (x) => x.type === 'place_of_worship' || x.extratags?.amenity === 'place_of_worship'
+    || EDIFICIOS_CULTO.has(x.extratags?.building) || (['building', 'historic'].includes(categoria(x)) && EDIFICIOS_CULTO.has(x.type));
 
   function lugarBuscado(x) {
+    const clase = categoria(x), a = x.address || {};
+    if (esTemploBuscado(x) || (clase && !['place', 'boundary', 'highway'].includes(clase) && !(clase === 'building' && a.house_number))) return null;
     const la = Number(x.lat), lo = Number(x.lon);
     if (!Number.isFinite(la) || !Number.isFinite(lo)) return null;
-    const a = x.address || {}, esLugar = SITIOS.includes(x.addresstype);
+    const esLugar = SITIOS.includes(x.addresstype);
     const n = esLugar ? x.name || a[x.addresstype] : a.city || a.town || a.village || a.hamlet || a.municipality || a.borough || a.suburb;
     if (!n) return null;
     const forma = esLugar && ['Polygon', 'MultiPolygon'].includes(x.geojson?.type) ? x.geojson : null;
@@ -88,6 +94,20 @@ const Datos = (() => {
       alcance = Math.min(50, Math.max(5, Math.ceil(Math.max(km({ la, lo }, { la: sur, lo: oeste }), km({ la, lo }, { la: sur, lo: este }), km({ la, lo }, { la: norte, lo: oeste }), km({ la, lo }, { la: norte, lo: este })) + 1)));
     }
     return { la, lo, n, pais: a.country_code || '', forma, alcance, clave: `${x.osm_type || ''}:${x.osm_id || x.place_id || ''}:${LOCALIDAD(n)}` };
+  }
+
+  function referenciaTemplo(x) {
+    if (!esTemploBuscado(x) || !['node', 'way', 'relation'].includes(x.osm_type)) return null;
+    const id = Number(x.osm_id), lat = Number(x.lat), lon = Number(x.lon);
+    const nombre = x.name || x.namedetails?.name || x.display_name?.split(',')[0];
+    if (!Number.isSafeInteger(id) || id < 1 || !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180 || !nombre) return null;
+    const a = x.address || {};
+    const tags = { ...x.extratags, name: nombre };
+    if (x.type === 'place_of_worship') tags.amenity = x.type;
+    for (const [k, v] of Object.entries({ ...a, country: a.country_code, street: a.road || a.pedestrian || a.square, housenumber: a.house_number, province: a.province || a.state || a.county })) {
+      if (v && (SITIOS.includes(k) || ['street', 'housenumber', 'postcode', 'country', 'province'].includes(k))) tags[`addr:${k}`] ||= v;
+    }
+    return { type: x.osm_type, id, lat, lon, tags };
   }
 
   function enAnillo(p, anillo) {
@@ -130,17 +150,15 @@ const Datos = (() => {
     const pais = /^[a-z]{2}$/i.test(g['addr:country'] || '') ? llano(g['addr:country']) : '';
     const calle = [g['addr:street'], g['addr:housenumber']].filter(Boolean).join(', ');
     const st = g.mass_times || g.service_times || g['service_times:es'], t = osmHoras(st), web = g['contact:website'] || g.website || g.url || '';
-    return { id: e.type[0] + e.id, n, v, localidades, pais, d: calle ? [calle, [g['addr:postcode'], v].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '', la, lo, tel: (g['contact:phone'] || g.phone || g['contact:mobile'] || '').split(';')[0].trim(), web: /^https?:\/\//i.test(web) ? web : /^www\./i.test(web) ? 'https://' + web : '', ...(t ? { todo: t } : {}), ...(st ? { crudo: st, fu: 'OpenStreetMap', u: `https://www.openstreetmap.org/${e.type}/${e.id}`, of: 0, c: g['check_date:service_times'] || '' } : {}), catolica, mapa: true };
+    return { id: e.type[0] + e.id, n, v, localidades, pais, region: g['addr:province'] || g['addr:state'] || '', d: calle ? [calle, [g['addr:postcode'], v].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '', la, lo, tel: (g['contact:phone'] || g.phone || g['contact:mobile'] || '').split(';')[0].trim(), web: /^https?:\/\//i.test(web) ? web : /^www\./i.test(web) ? 'https://' + web : '', ...(t ? { todo: t } : {}), ...(st ? { crudo: st, fu: 'OpenStreetMap', u: `https://www.openstreetmap.org/${e.type}/${e.id}`, of: 0, c: g['check_date:service_times'] || '' } : {}), catolica, mapa: true };
   }
   // El mapa sin denominación solo enriquece una iglesia identificada por otra fuente.
-  function une(osm, fijas, aqui, radio, externas = []) {
-    const cerca = (p) => km(p, aqui) <= radio + 0.3 && enLocalidad(p, aqui);
-    const resultado = fijas.filter(cerca).map((p) => ({ ...p, catolica: true }));
-    const mapa = osm.map(deOsm).filter((p) => p && cerca(p));
+  function mezclaTemplos(fijas, mapa, externas) {
+    const resultado = fijas.map((p) => ({ ...p, catolica: true }));
     const situadas = new Set();
     const camposHorario = ['todo', 'inv', 'ver', 'tv', 'ps', 'variantes', 'horario', 'crudo', 'fu', 'u', 'c', 'of', 'nota'];
     const prioridad = (a) => !a.catolica || !conHorario(a) ? 0 : a.of ? 4 : a.horario && a.c ? 3 : a.fu === 'OpenStreetMap' ? 1 : 2;
-    for (const p of [...mapa.filter((m) => m.catolica), ...externas.filter(cerca), ...mapa.filter((m) => !m.catolica)]) {
+    for (const p of [...mapa.filter((m) => m.catolica), ...externas, ...mapa.filter((m) => !m.catolica)]) {
       const q = resultado.filter((r) => mismoTemplo(r, p)).sort((a, b) => km(a, p) - km(b, p))[0];
       if (!q) { if (p.catolica) resultado.push({ ...p }); continue; }
       if (p.id === q.id || q.alias?.includes(p.id)) continue;
@@ -149,7 +167,7 @@ const Datos = (() => {
         q.la = p.la; q.lo = p.lo;
         situadas.add(q);
       }
-      for (const campo of ['d', 'tel', 'web', 'v', 'pais', 'enlaceEmber']) q[campo] ||= p[campo];
+      for (const campo of ['d', 'tel', 'web', 'v', 'pais', 'region', 'enlaceEmber']) q[campo] ||= p[campo];
       const pesoNuevo = prioridad(p), pesoActual = prioridad(q);
       const gana = pesoNuevo > pesoActual;
       if (pesoNuevo && pesoActual && p.u && q.u && p.u !== q.u) {
@@ -168,6 +186,24 @@ const Datos = (() => {
     }
     return resultado;
   }
-  return { DIAS, pascua, precepto, especial, verano, tabla, conHorario, misas, proxima, discrepancias, km, viaje, horas, osmHoras, une, suma, llano, minutos, lugarBuscado, enLocalidad };
+  function une(osm, fijas, aqui, radio, externas = []) {
+    const cerca = (p) => km(p, aqui) <= radio + 0.3 && enLocalidad(p, aqui);
+    return mezclaTemplos(fijas.filter(cerca), osm.map(deOsm).filter((p) => p && cerca(p)), externas.filter(cerca));
+  }
+
+  function iglesiasPorNombre(consulta, osm, fijas, externas) {
+    const palabras = (s) => LOCALIDAD(s).split(' ').filter((x) => x && !COMUN.has(x));
+    const buscadas = palabras(consulta);
+    const coincide = (p) => {
+      const nombre = palabras(p.n), direccion = palabras(`${p.v || ''} ${p.d || ''} ${p.region || ''}`);
+      return buscadas.some((x) => nombre.includes(x)) && buscadas.every((x) => nombre.includes(x) || direccion.includes(x));
+    };
+    const mapa = osm.filter((e) => e.tags.amenity === 'place_of_worship').map(deOsm).filter(Boolean);
+    const horarios = externas.filter((p) => p.catolica && !OTROS_NOMBRES.test(llano(p.n)));
+    const candidatos = [...mapa, ...horarios];
+    const oficiales = fijas.filter((p) => coincide(p) || candidatos.some((q) => mismoTemplo(p, q)));
+    return mezclaTemplos(oficiales, mapa, horarios);
+  }
+  return { DIAS, pascua, precepto, especial, verano, tabla, conHorario, misas, proxima, discrepancias, km, viaje, horas, osmHoras, une, suma, llano, minutos, lugarBuscado, enLocalidad, referenciaTemplo, iglesiasPorNombre };
 })();
 if (typeof module !== 'undefined') module.exports = Datos;

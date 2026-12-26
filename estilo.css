@@ -1796,6 +1796,13 @@ body::after{height:calc(46px + var(--relleno));background:linear-gradient(transp
 @media (hover: hover) and (pointer: fine) {
   .fila:hover { background-color: var(--line2); }
 }
+.sbox input { font-size: 16px; }
+.sbox button { flex: none; padding-inline: clamp(11px, 4vw, 19px); }
+.sbox button:disabled { opacity: .58; }
+.busqueda-grupo .lh { margin: 15px 0 9px; }
+.busqueda-grupo + .busqueda-grupo { margin-top: 20px; }
+.busqueda-grupo .fila > .ico:first-child { color: var(--app); }
+.busqueda-grupo .fila > .ico:last-child { width: 17px; height: 17px; color: var(--soft); }
 .aviso-dia{display:flex;gap:11px;margin:18px 0 0;padding:13px 15px;border-radius:18px;background:var(--tint);font:590 14.5px/1.45 var(--fu)}.aviso-dia .ico{flex:none;color:var(--app)}
 .aviso-origen + .seg { margin-block-start: 16px; }
 .tabla{width:100%;border-collapse:collapse;font:560 16px/1.4 var(--fu)}.tabla td{padding:9px 0;border-top:1px solid var(--line);vertical-align:top}.tabla tr:first-child td{border-top:0}

@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.3.9', D = Datos;
+const VERSION = '1.3.10', D = Datos;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -61,6 +61,10 @@ function fichasGuardadas(resultados = lista()) {
   });
 }
 function buscaP(id) {
+  if (ruta() === 'buscar') {
+    const resultado = consulta.iglesias.find((p) => tieneId(p, id));
+    if (resultado) return { ...con(resultado), k: distanciaDesdeMi(resultado) };
+  }
   const resultados = lista();
   const p = resultados.find((x) => tieneId(x, id)) || fichasGuardadas(resultados).find((x) => tieneId(x, id));
   if (p) p.k = distanciaDesdeMi(p);
@@ -70,12 +74,20 @@ function buscaP(id) {
 /* ---------- mapa abierto: OpenStreetMap ---------- */
 const SERVIDORES = ['https://overpass.openstreetmap.fr/api/interpreter', 'https://overpass-api.de/api/interpreter'];
 async function pide(url, op = {}, seg = 18, c = new AbortController()) { const t = setTimeout(() => c.abort(), seg * 1000); try { const r = await fetch(url, { ...op, signal: c.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); } }
-async function iglesias(l, r) { // el sitio se manda redondeado a unos 100 m
-  const q = `[out:json][timeout:15];nwr[amenity=place_of_worship][religion=christian](around:${r * 1000},${l.la.toFixed(3)},${l.lo.toFixed(3)});out center tags 400;`, C = [];
-  // Si el primer servidor falla o tarda más de 4 segundos, se pregunta también al segundo. Vale la primera respuesta.
-  const uno = async (s) => { const c = new AbortController(); C.push(c); const j = await pide(`${s}?${new URLSearchParams({ data: q })}`, {}, 16, c); if (!Array.isArray(j.elements) || (j.remark && !j.elements.length)) throw new Error(j.remark || 'Respuesta de OpenStreetMap incompleta'); return j.elements; };
-  const a = uno(SERVIDORES[0]), b = new Promise((s, n) => { let ya = false; const va = () => { if (!ya) { ya = true; uno(SERVIDORES[1]).then(s, n); } }, t = setTimeout(va, 4000); a.then(() => { clearTimeout(t); ya = true; }, va); });
+async function consultaOsm(q, segundos = 16, espera = 4000) {
+  const C = [];
+  // Si el primer servidor falla o se demora, se consulta también al segundo.
+  const uno = async (s) => { const c = new AbortController(); C.push(c); const j = await pide(`${s}?${new URLSearchParams({ data: q })}`, {}, segundos, c); if (!Array.isArray(j.elements) || (j.remark && !j.elements.length)) throw new Error(j.remark || 'Respuesta de OpenStreetMap incompleta'); return j.elements; };
+  const a = uno(SERVIDORES[0]), b = new Promise((s, n) => { let ya = false; const va = () => { if (!ya) { ya = true; uno(SERVIDORES[1]).then(s, n); } }, t = setTimeout(va, espera); a.then(() => { clearTimeout(t); ya = true; }, va); });
   try { return await Promise.any([a, b]); } finally { C.forEach((c) => c.abort()); }
+}
+function iglesias(l, r) { // el sitio se manda redondeado a unos 100 m
+  return consultaOsm(`[out:json][timeout:15];nwr[amenity=place_of_worship][religion=christian](around:${r * 1000},${l.la.toFixed(3)},${l.lo.toFixed(3)});out center tags 400;`);
+}
+async function horariosEmber(url, segundos) {
+  const datos = await pide(url, {}, segundos);
+  if (!Array.isArray(datos.churches)) throw new Error('Respuesta de horarios incompleta');
+  return datos.churches.map(Ember.normaliza).filter(Boolean);
 }
 async function carga(l, r0) {
   const n = ++turno;
@@ -90,11 +102,7 @@ async function carga(l, r0) {
 
   const fuentes = [
     { nombre: 'OpenStreetMap', lee: (r) => iglesias(l, r), aplica: (filas) => { crudas = filas; } },
-    { nombre: 'una fuente de horarios', lee: async (r) => {
-      const datos = await pide(Ember.urlCerca(l, r), {}, 9);
-      if (!Array.isArray(datos.churches)) throw new Error('Respuesta de Ember incompleta');
-      return datos.churches.map(Ember.normaliza).filter(Boolean);
-    }, aplica: (filas) => { externas = filas; } },
+    { nombre: 'una fuente de horarios', lee: (r) => horariosEmber(Ember.urlCerca(l, r), 9), aplica: (filas) => { externas = filas; } },
   ];
   for (;;) {
     const alcance = radio;
@@ -181,25 +189,94 @@ async function localiza(enFondo = false, alcance) {
   }
   repintaDistancias();
 }
-let tn = 0, sitios = [];
+/* ---------- búsqueda por nombre o localidad ---------- */
+const SIN_CONSULTA = { texto: '', mensaje: '', iglesias: [], lugares: [], pendiente: false };
+let turnoConsulta = 0, consulta = SIN_CONSULTA, siguienteNominatim = 0;
 const busquedas = new Map();
-async function buscaPueblo(q) {
-  const n = ++tn, c = $('#lq'), m = $('#qn'); m.textContent = 'Buscando…'; c.hidden = true;
-  try {
-    const clave = D.llano(q);
-    const p = new URLSearchParams({ q, format: 'jsonv2', limit: 6, 'accept-language': 'es', layer: 'address', addressdetails: 1, polygon_geojson: 1, polygon_threshold: 0.00015 });
-    let respuestas = busquedas.get(clave);
-    if (!respuestas) {
-      respuestas = await pide(`https://nominatim.openstreetmap.org/search?${p}`);
-      if (busquedas.size >= 24) busquedas.delete(busquedas.keys().next().value);
-      busquedas.set(clave, respuestas);
-    }
-    if (n !== tn || !c.isConnected) return;
-    const L = respuestas.map((x) => ({ lugar: D.lugarBuscado(x), etiqueta: x.display_name })).filter((x) => x.lugar);
-    sitios = L.map((x) => x.lugar);
-    m.textContent = L.length ? 'Elige el sitio.' : 'No se ha encontrado. Prueba a añadir la provincia.'; c.hidden = !L.length;
-    c.innerHTML = L.map(({ etiqueta, lugar: sitio }, i) => { const [a, ...b] = etiqueta.split(', '); return `<button class="fila" data-sitio="${i}">${ico('cerca')}<span class="t">${esc(a)}<small>${esc(b.join(', ') || sitio.n)}</small></span>${ico('der')}</button>`; }).join('');
-  } catch { if (n === tn && m.isConnected) m.textContent = 'No se ha podido buscar. Revisa la conexión.'; }
+const NOMINATIM = 'https://nominatim.openstreetmap.org';
+
+async function pideNominatim(ruta, parametros) {
+  const ahora = Date.now(), inicio = Math.max(ahora, siguienteNominatim);
+  siguienteNominatim = inicio + 1100;
+  if (inicio > ahora) await new Promise((ok) => setTimeout(ok, inicio - ahora));
+  return pide(`${NOMINATIM}/${ruta}?${new URLSearchParams(parametros)}`, {}, 7);
+}
+
+function buscaConCache(clave, lee) {
+  const anterior = busquedas.get(clave);
+  if (anterior && Date.now() - anterior.fecha < 10 * 60e3) return anterior.datos;
+  if (busquedas.size >= 24) busquedas.delete(busquedas.keys().next().value);
+  const entrada = { fecha: Date.now() };
+  const invalida = () => { if (busquedas.get(clave) === entrada) busquedas.delete(clave); };
+  entrada.datos = lee().then((datos) => {
+    if (datos.incompleta) invalida();
+    return datos;
+  }, (e) => { invalida(); throw e; });
+  busquedas.set(clave, entrada);
+  return entrada.datos;
+}
+
+async function mapaPorNombre(q) {
+  const datos = await pideNominatim('search', {
+    q, format: 'jsonv2', limit: 10, 'accept-language': 'es', layer: 'address,poi',
+    addressdetails: 1, extratags: 1, polygon_geojson: 1, polygon_threshold: 0.00015,
+  });
+  if (!Array.isArray(datos)) throw new Error('Respuesta de búsqueda incompleta');
+  const lugares = datos.map((x) => ({ lugar: D.lugarBuscado(x), etiqueta: x.display_name })).filter((x) => x.lugar);
+  const idOsm = (e) => `${e.type}:${e.id}`;
+  const referencias = new Map(datos.map(D.referenciaTemplo).filter(Boolean).map((e) => [idOsm(e), e]));
+  const pendientes = [...referencias.values()].filter(({ tags }) => tags.amenity !== 'place_of_worship' || !tags.denomination || !(tags.mass_times || tags.service_times));
+  let incompleta = false;
+  if (pendientes.length) {
+    try {
+      const porId = pendientes.map(({ type, id }) => `${type}(id:${id});`).join('');
+      const detalles = await consultaOsm(`[out:json][timeout:6];(${porId});out tags;`, 7, 2500);
+      for (const e of detalles) {
+        const id = idOsm(e), anterior = referencias.get(id);
+        if (anterior && e.tags) referencias.set(id, { ...anterior, tags: { ...anterior.tags, ...e.tags, amenity: e.tags.amenity } });
+      }
+    } catch { incompleta = true; }
+  }
+  return { lugares, templos: [...referencias.values()], incompleta };
+}
+
+function muestraConsulta() {
+  if (ruta() !== 'buscar' || !$('#qn')) return;
+  const misa = $('#iq'), sitios = $('#lq'), mensaje = $('#qn');
+  $('#q-buscar').disabled = consulta.pendiente || consulta.texto.trim().length < 2;
+  mensaje.textContent = consulta.mensaje;
+  mensaje.hidden = !consulta.mensaje;
+  misa.parentElement.hidden = !consulta.iglesias.length;
+  sitios.parentElement.hidden = !consulta.lugares.length;
+  misa.innerHTML = consulta.iglesias.map((p) => {
+    const sitio = [p.v || p.d, p.region, p.pais?.toUpperCase()].filter(Boolean).join(' · ');
+    return `<button type="button" class="fila" data-p="${esc(p.id)}" aria-haspopup="dialog">${ico('iglesia')}<span class="t">${esc(p.n)}${sitio ? `<small>${esc(sitio)}</small>` : ''}</span>${ico('der')}</button>`;
+  }).join('');
+  sitios.innerHTML = consulta.lugares.map(({ etiqueta, lugar }, i) => {
+    const [a, ...b] = (etiqueta || lugar.n).split(', ');
+    return `<button type="button" class="fila" data-sitio="${i}">${ico('cerca')}<span class="t">${esc(a)}<small>${esc(b.join(', ') || lugar.n)}</small></span>${ico('der')}</button>`;
+  }).join('');
+}
+
+async function buscaTexto(q) {
+  const n = ++turnoConsulta, clave = D.llano(q).replace(/\s+/g, ' ');
+  consulta = { ...SIN_CONSULTA, texto: q, pendiente: true, mensaje: 'Buscando…' };
+  muestraConsulta();
+  actualizaOrigen();
+  const [mapa, horarios] = await Promise.allSettled([
+    buscaConCache(`mapa:${clave}`, () => mapaPorNombre(q)),
+    buscaConCache(`horarios:${clave}`, () => horariosEmber(Ember.urlNombre(q), 7)),
+  ]);
+  if (n !== turnoConsulta) return;
+  const { lugares = [], templos = [], incompleta } = mapa.value || {};
+  const fijasParaBuscar = fijas.map((p) => ({ ...p, fija: 1, pais: p.pais || 'es' }));
+  const iglesias = D.iglesiasPorNombre(q, templos, fijasParaBuscar, horarios.value || []).slice(0, 12);
+  const fallo = incompleta || mapa.status === 'rejected' || horarios.status === 'rejected';
+  const mensaje = iglesias.length || lugares.length
+    ? (fallo ? 'Resultados disponibles. La búsqueda en línea está incompleta.' : '')
+    : fallo ? 'No se ha podido completar la búsqueda. Inténtalo de nuevo.' : 'No hay coincidencias. Si buscas una iglesia, prueba a añadir la localidad.';
+  consulta = { texto: q, pendiente: false, mensaje, iglesias, lugares };
+  muestraConsulta();
 }
 
 /* ---------- pantallas ---------- */
@@ -219,7 +296,7 @@ function avisoOrigen() {
 const V = {
   inicio() {
     if (!lugar && !estado) return `<section class="lectura-portada"><div class="rotulo-lectura">Iglesias a tu alrededor</div><div class="titulo-lectura"><h1>¿Dónde hay misa?</h1></div><p>La app busca las iglesias cercanas y te dice la próxima misa. Si no hay horario publicado, te da la dirección y el teléfono.</p>
-      <div class="continuar"><button data-gps style="flex:1;width:auto;border-radius:50px;background:var(--ink);color:var(--paper);display:flex;align-items:center;justify-content:center;gap:11px;font:730 17px/1.3 var(--fu)">${ico('cerca')}Buscar cerca de mí</button></div></section>${fallo ? `<div class="aviso-dia">${ico('aviso')}<span>${esc(fallo)}</span></div>` : ''}<a class="acceso" href="#buscar" style="margin-top:22px">${ico('buscar')}<span><strong>Buscar por pueblo o ciudad</strong><small>Para un viaje o si no quieres dar tu ubicación</small></span>${ico('der')}</a>`;
+      <div class="continuar"><button data-gps style="flex:1;width:auto;border-radius:50px;background:var(--ink);color:var(--paper);display:flex;align-items:center;justify-content:center;gap:11px;font:730 17px/1.3 var(--fu)">${ico('cerca')}Buscar cerca de mí</button></div></section>${fallo ? `<div class="aviso-dia">${ico('aviso')}<span>${esc(fallo)}</span></div>` : ''}<a class="acceso" href="#buscar" style="margin-top:22px">${ico('buscar')}<span><strong>Buscar iglesia o localidad</strong><small>Para un viaje o si no quieres dar tu ubicación</small></span>${ico('der')}</a>`;
     const L = lista(), conOrigen = !!origen();
     const donde = lugar?.gps ? (conOrigen ? 'cerca de ti' : 'en tu última zona') : lugar?.n ? 'en ' + lugar.n : '';
     const orden = conOrigen ? aj.orden : 'hora';
@@ -234,9 +311,13 @@ const V = {
     return cab + avisoDia(lugar.pais === 'es' || L.some((p) => p.pais === 'es')) + (fallo ? `<div class="aviso-dia">${ico('aviso')}<span>${esc(fallo)} <button data-otra style="border:0;background:none;padding:0;color:var(--app);font:inherit;font-weight:750">Reintentar</button></span></div>` : '') + `<div class="titulo-explorar"><h2>${L.length} ${L.length === 1 ? 'iglesia católica' : 'iglesias católicas'} ${lugar.gps && conOrigen ? `a ${radio || 5} km` : esc(donde)}</h2><button data-gps style="border:0;background:none;color:var(--app);font:700 14px/1.3 var(--fu);min-height:44px" ${estado ? 'disabled' : ''}>${estado ? 'Buscando…' : 'Actualizar'}</button></div>
       ${L.length ? avisoOrigen() : ''}
       <div class="seg" role="group" aria-label="Ordenar">${[['distancia', 'Por distancia'], ['hora', 'Por hora']].map(([k, t]) => `<button data-orden="${k}" class="${orden === k ? 'on' : ''}" aria-pressed="${orden === k}" ${k === 'distancia' && !conOrigen && solicitudGps ? 'disabled' : ''}>${t}</button>`).join('')}</div>
-      ${L.length ? `<div class="list" style="overflow:hidden;margin-top:12px">${(orden === 'hora' ? [...L].sort(porHora) : L).map(fila).join('')}</div>` : ''}${lugar.gps && (radio || 5) < 50 ? `<button class="negro" data-lejos ${estado ? 'disabled' : ''}>${ico('buscar')}Buscar más lejos</button>` : ''}<p class="pie-ajustes">© colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.</p>`;
+      ${L.length ? `<div class="list" style="overflow:hidden;margin-top:12px">${(orden === 'hora' ? [...L].sort(porHora) : L).map(fila).join('')}</div>` : ''}${lugar.gps && (radio || 5) < 50 ? `<button class="negro" data-lejos ${estado ? 'disabled' : ''}>${ico('buscar')}Buscar más lejos</button>` : ''}`;
   },
-  buscar: () => `<form class="sbox" role="search">${ico('buscar')}<input id="q" type="search" placeholder="Pueblo, ciudad o dirección" aria-label="Pueblo, ciudad o dirección" autocomplete="off" enterkeyhint="search"></form><p class="intro" id="qn" role="status">Escribe el sitio y toca Buscar en el teclado.</p><div class="list" id="lq" style="margin-top:14px;overflow:hidden" hidden></div><button class="negro" data-gps>${ico('cerca')}Cerca de mí</button>`,
+  buscar: () => `<form class="sbox" role="search">${ico('buscar')}<input id="q" type="search" value="${esc(consulta.texto)}" placeholder="Iglesia o localidad" aria-label="Nombre de iglesia, localidad o dirección" autocomplete="off" enterkeyhint="search" maxlength="160"><button type="submit" id="q-buscar">Buscar</button></form>
+    <p class="intro" id="qn" role="status" hidden></p>
+    <section class="busqueda-grupo" aria-labelledby="iq-titulo" hidden><h2 class="lh" id="iq-titulo">Iglesias católicas</h2><div class="list" id="iq"></div></section>
+    <section class="busqueda-grupo" aria-labelledby="lq-titulo" hidden><h2 class="lh" id="lq-titulo">Localidades y direcciones</h2><div class="list" id="lq"></div></section>
+    <button class="negro" data-gps>${ico('cerca')}Cerca de mí</button>`,
   guardadas() {
     const ahora = new Date(), punto = origen(), L = fichasGuardadas().map((p) => ({ ...p, k: distanciaDesdeMi(p, punto), x: D.proxima(p, ahora) }));
     if (L.length) {
@@ -262,10 +343,25 @@ function pinta(paso) {
   if (ruta() === 'misal') return misal(true); misal(false);
   const v = ruta(), igual = v === vista, y = scrollY; vista = v; const aa = '<button class="aa" data-hoja="aa" aria-label="Fondo y mapas" aria-haspopup="dialog">Aa</button>';
   main.dataset.vista = v; main.innerHTML = V[v]();
-  $('.bar').innerHTML = v === 'inicio' ? `<a class="marca" href="#" aria-label="Misas cerca, inicio">${SIMBOLO}<span>Misas <b>cerca</b></span></a><div class="acciones">${aa}<a href="#buscar" aria-label="Buscar por pueblo" style="display:grid;place-items:center;width:44px;height:44px">${ico('buscar')}</a></div>` : `<a class="back" href="#" aria-label="Volver">${ico('atras')}</a><div class="bt">${TITULO[v]}</div><div class="acciones">${aa}</div>`;
+  $('.bar').innerHTML = v === 'inicio' ? `<a class="marca" href="#" aria-label="Misas cerca, inicio">${SIMBOLO}<span>Misas <b>cerca</b></span></a><div class="acciones">${aa}<a href="#buscar" aria-label="Buscar iglesia o localidad" style="display:grid;place-items:center;width:44px;height:44px">${ico('buscar')}</a></div>` : `<a class="back" href="#" aria-label="Volver">${ico('atras')}</a><div class="bt">${TITULO[v]}</div><div class="acciones">${aa}</div>`;
   Cristal.a(PEST.findIndex((p) => p[0] === v)); if (!igual) Cristal.grande();
   if (paso) { delete main.dataset.emPaso; void main.offsetWidth; main.dataset.emPaso = paso; } scrollTo(0, igual ? y : 0);
-  if (v === 'buscar') $('.sbox').onsubmit = (e) => { e.preventDefault(); const q = $('#q').value.trim(); $('#q').blur(); if (q.length > 1) buscaPueblo(q); };
+  if (v === 'buscar') {
+    const entrada = $('#q');
+    entrada.oninput = () => {
+      turnoConsulta++;
+      consulta = { ...SIN_CONSULTA, texto: entrada.value };
+      muestraConsulta();
+    };
+    $('.sbox').onsubmit = (e) => {
+      e.preventDefault();
+      const q = entrada.value.trim();
+      if (q.length < 2 || consulta.pendiente) return;
+      entrada.blur();
+      buscaTexto(q);
+    };
+    muestraConsulta();
+  }
 }
 addEventListener('hashchange', () => {
   pinta('tab');
@@ -481,7 +577,7 @@ function abreP(id) {
     <a class="em-enlace" href="${esc(enRed(p))}" target="_blank" rel="noopener">Buscar el horario en internet${emi('der')}</a>${p.web ? `<a class="em-enlace" href="${esc(p.web)}" target="_blank" rel="noopener">Web de la parroquia${emi('der')}</a>` : ''}<button type="button" class="em-enlace" data-edita>${tb ? 'Corregir el horario' : 'Apuntar el horario'}${emi('lapiz')}</button>`, async (d, q) => {
     q('[data-guarda]').onclick = (e) => { const b = e.currentTarget, i = guardadas.findIndex((g) => tieneId(p, g.id)); if (i >= 0) guardadas.splice(i, 1); else { const { k, x, y, mio, cm, miId, ...g } = p; guardadas.push(g); } guarda('guardadas', guardadas); b.setAttribute('aria-pressed', i < 0); b.lastChild.textContent = i < 0 ? 'Guardada' : 'Guardar'; if (vista === 'guardadas') pinta(); };
     q('[data-edita]').onclick = () => edita(p);
-    if (!p.d) { const c = lee('dir', {}); let t = c[id]; if (!t) try { const a = (await pide(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=es&lat=${p.la}&lon=${p.lo}`)).address || {}, v = a.village || a.town || a.city || a.municipality || ''; t = [[a.road || a.pedestrian || a.square, a.house_number].filter(Boolean).join(', '), [a.postcode, v].filter(Boolean).join(' ')].filter(Boolean).join(', '); if (t) { c[id] = t; guarda('dir', c); } } catch {} const s = q('[data-dir]'); if (s) s.textContent = t ? t + ' (aproximada)' : p.v || 'Dirección: no consta'; }
+    if (!p.d) { const c = lee('dir', {}); let t = c[id]; if (!t) try { const a = (await pideNominatim('reverse', { format: 'jsonv2', zoom: 18, 'accept-language': 'es', lat: p.la, lon: p.lo })).address || {}, v = a.village || a.town || a.city || a.municipality || ''; t = [[a.road || a.pedestrian || a.square, a.house_number].filter(Boolean).join(', '), [a.postcode, v].filter(Boolean).join(' ')].filter(Boolean).join(', '); if (t) { c[id] = t; guarda('dir', c); } } catch {} const s = q('[data-dir]'); if (s) s.textContent = t ? t + ' (aproximada)' : p.v || 'Dirección: no consta'; }
   }, { deslizable: true });
 }
 function edita(p) {
@@ -513,7 +609,7 @@ const H = {
   aa: () => hoja('Fondo y mapas', `<h3>Fondo</h3><div class="em-fondos" role="group" aria-label="Fondo">${[['auto', 'Auto'], ['blanco', 'Blanco'], ['claro', 'Claro'], ['noche', 'Noche']].map(([f, t]) => `<button type="button" data-f="${f}"><span aria-hidden="true" data-muestra="${f}"></span>${t}</button>`).join('')}</div><h3>Abrir «Cómo llegar» con</h3>${selector('mapas', 'Mapas', aj.mapas, [['auto', 'Auto'], ['apple', 'Apple'], ['google', 'Google']])}<button type="button" class="em-principal" data-cierra>Listo</button>`, (d) => {
     const m = () => d.querySelectorAll('[data-f]').forEach((b) => { const s = b.dataset.f === aj.fondo; b.setAttribute('aria-pressed', s); b.firstChild.innerHTML = s ? emi('visto') : 'Aa'; }); m();
     d.addEventListener('click', (e) => { const b = e.target.closest('[data-f],[data-v]'); if (!b) return; if (b.dataset.f) { aj.fondo = b.dataset.f; m(); } else { aj.mapas = b.dataset.v; [...b.parentNode.children].forEach((x) => x.setAttribute('aria-pressed', x === b)); } guarda('ajustes', aj); ponFondo(); }); d.addEventListener('close', () => pinta()); }),
-  fuentes: () => hoja('De dónde salen los horarios', `<h3>Parroquias y diócesis</h3><p class="em-nota">Los horarios publicados por la iglesia tienen prioridad. En cada ficha puedes abrir su fuente y ver la fecha si consta.</p><h3>Ember y OpenStreetMap</h3><p class="em-nota">La app consulta ambos servicios al buscar cerca de ti o por localidad. <a href="https://ember.dpgu.me/app/" target="_blank" rel="noopener">Ember</a> aporta horarios de misa. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> aporta ubicaciones y, cuando están publicados, horarios orientativos.</p><h3>Tu ubicación</h3><p class="em-nota">Las distancias se calculan en este dispositivo. Al buscar cerca de ti se consulta a los proveedores con tu ubicación redondeada a unos 100 metros. Al buscar por localidad los proveedores reciben la zona elegida. <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener">Nominatim</a> resuelve el nombre de la localidad al pulsar Buscar.</p><h3>Tu horario</h3><p class="em-nota">Puedes apuntar un horario para consultarlo en este dispositivo.</p><button type="button" class="em-principal" data-cierra>Listo</button>`),
+  fuentes: () => hoja('De dónde salen los horarios', `<h3>Parroquias y diócesis</h3><p class="em-nota">Los horarios publicados por la iglesia tienen prioridad. En cada ficha puedes abrir su fuente y ver la fecha si consta.</p><h3>Ember y OpenStreetMap</h3><p class="em-nota"><a href="https://ember.dpgu.me/app/" target="_blank" rel="noopener">Ember</a> aporta horarios de misa. OpenStreetMap aporta ubicaciones y, cuando están publicados, horarios orientativos.</p><p class="em-nota">© colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL).</p><h3>Tu ubicación</h3><p class="em-nota">Las distancias se calculan en este dispositivo. Al buscar cerca de ti se consulta a los proveedores con tu ubicación redondeada a unos 100 metros. Al buscar por localidad los proveedores reciben la zona elegida. <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener">Nominatim</a> consulta nombres, localidades y direcciones cuando pulsas Buscar.</p><h3>Tu horario</h3><p class="em-nota">Puedes apuntar un horario para consultarlo en este dispositivo.</p><button type="button" class="em-principal" data-cierra>Listo</button>`),
   instalar: () => hoja('Instalación y uso sin conexión', `<h3>En iPhone y iPad</h3><p class="em-nota">Abre esta página en Safari, toca Compartir y elige «Añadir a pantalla de inicio».</p><h3>En Android</h3><p class="em-nota">En el menú de Chrome, elige «Instalar aplicación».</p><h3>Sin conexión</h3><p class="em-nota">Se ven la última búsqueda y tus parroquias guardadas. Para buscar en otro sitio hace falta internet.</p><button type="button" class="em-principal" data-cierra>Listo</button>`),
   version: () => hoja('Actualizaciones', '<p class="em-nota" role="status">Buscando actualizaciones…</p><div data-b></div>', async (h, q) => {
     const di = (t, b = '') => { q('.em-nota').textContent = t; q('[data-b]').innerHTML = b; };
@@ -535,7 +631,7 @@ document.addEventListener('click', (e) => {
     if (d.orden === 'hora') muestraAvisoGps = false;
     if (d.orden === 'distancia' && !origen()) actualizaOrigen({ solicitar: true, actualizarCerca: true });
     else pinta();
-  } else if (d.p) abreP(d.p); else if (d.hoja) H[d.hoja](); else if ('sitio' in d && sitios[Number(d.sitio)]) { location.hash = ''; carga(sitios[Number(d.sitio)]); }
+  } else if (d.p) abreP(d.p); else if (d.hoja) H[d.hoja](); else if ('sitio' in d && consulta.lugares[Number(d.sitio)]) { location.hash = ''; carga(consulta.lugares[Number(d.sitio)].lugar); }
 });
 document.addEventListener('change', (e) => { if (e.target.matches('[data-des]')) { aj.desenfoque = e.target.checked; guarda('ajustes', aj); ponFondo(); } });
 
@@ -558,7 +654,7 @@ setInterval(() => { if (!document.hidden && !estado && vista === 'inicio' && lug
 Cristal.monta(PEST.map(([k, n, t]) => `<a href="#${k === 'inicio' ? '' : k}" draggable="false">${ico(n)}<span>${t}</span></a>`).join(''), (i) => ve(PEST[i][0]));
 ponFondo();
 fetch('parroquias.json').then((r) => r.json()).then((j) => { fijas = j; }).catch(() => {}).finally(() => {
-  if (ruta() !== 'buscar') pinta();
+  if (ruta() !== 'buscar' || vista !== 'buscar') pinta();
   if (!estado && ((ruta() === 'inicio' && lugar) || (ruta() === 'guardadas' && guardadas.length))) {
     actualizaOrigen({ actualizarCerca: true });
   }
