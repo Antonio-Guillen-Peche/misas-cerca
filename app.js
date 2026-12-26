@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.3.2', D = Datos;
+const VERSION = '1.3.3', D = Datos;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -16,6 +16,8 @@ let aj = { fondo: 'auto', desenfoque: true, mapas: 'auto', orden: 'distancia', .
 const ultima = lee('busqueda', null);
 let fijas = [], lugar = ultima?.lugar || lee('lugar', null), crudas = ultima?.mapa || lee('mapa', []), externas = ultima?.ember || [];
 let radio = ultima?.radio || lee('radio', 0), estado = '', fallo = '', turno = 0;
+let ubicacion = null, solicitudGps = null, falloGps = '';
+const origen = () => ubicacion && Date.now() - ubicacion.leida <= 300000 ? ubicacion : null;
 const MISAL = '../MisalRomano/react/v2/'; // mismo servidor: se abre dentro de esta app
 let guardadas = lee('guardadas', []), mios = lee('mios', {});
 
@@ -31,21 +33,25 @@ const enRed = (p) => `https://www.google.com/search?q=${encodeURIComponent(`hora
 
 /* ---------- la lista ---------- */
 const tieneId = (p, id) => p.id === id || p.alias?.includes(id);
+const distanciaDesdeMi = (p, punto = origen()) => punto ? D.km(punto, p) : null;
+const porDistancia = (a, b) => (a.k ?? Infinity) - (b.k ?? Infinity) || a.n.localeCompare(b.n, 'es');
+const porHora = (a, b) => (a.x?.t.getTime() ?? Infinity) - (b.x?.t.getTime() ?? Infinity) || porDistancia(a, b);
+const estimaViaje = (p) => lugar.gps && p.k != null && p.k <= (radio || 5) + 0.3;
 function con(p) {
   const q = { ...p }, id = [p.id, ...(p.alias || [])].find((s) => mios[s]);
   if (id) { const m = mios[id]; if (m.t) q.mio = m.t; if (m.tel) q.tel = m.tel; q.cm = m.c; q.miId = id; }
   return q;
 }
 function lista() {
-  if (!lugar) return []; const ya = new Date(), R = radio || 5;
+  if (!lugar) return []; const ya = new Date(), R = radio || 5, punto = origen();
   return D.une(crudas, fijas.map((f) => ({ ...f, fija: 1, pais: 'es' })), lugar, R, externas).map((p) => {
     const q = con(p);
-    q.k = D.km(lugar, q);
+    q.k = distanciaDesdeMi(q, punto);
     q.x = D.proxima(q, ya);
-    q.y = D.proxima(q, ya, lugar.gps ? D.viaje(q.k).min : 0);
+    q.y = estimaViaje(q) ? D.proxima(q, ya, D.viaje(q.k).min) : q.x;
     q.discrepan = D.discrepancias(q, ya, q.y).length > 0;
     return q;
-  }).sort((a, b) => a.k - b.k).slice(0, 60);
+  }).sort(punto ? porDistancia : porHora).slice(0, 60);
 }
 function fichasGuardadas(resultados = lista()) {
   return guardadas.flatMap((g) => {
@@ -57,7 +63,7 @@ function fichasGuardadas(resultados = lista()) {
 function buscaP(id) {
   const resultados = lista();
   const p = resultados.find((x) => tieneId(x, id)) || fichasGuardadas(resultados).find((x) => tieneId(x, id));
-  if (p && lugar && p.k == null) p.k = D.km(lugar, p);
+  if (p) p.k = distanciaDesdeMi(p);
   return p;
 }
 
@@ -79,6 +85,7 @@ async function carga(l, r0) {
   estado = 'busca'; fallo = ''; radio = l.gps ? r0 || 5 : l.alcance || 12;
   const actualizaVista = () => { if (ruta() === 'inicio' && !$('dialog[open]')) pinta(); };
   actualizaVista();
+  if (!l.gps) actualizaOrigen();
 
   const fuentes = [
     { nombre: 'OpenStreetMap', lee: (r) => iglesias(l, r), aplica: (filas) => { crudas = filas; } },
@@ -110,11 +117,69 @@ async function carga(l, r0) {
   guarda('busqueda', { lugar, mapa: crudas, ember: externas, radio });
   estado = ''; actualizaVista();
 }
-function localiza() {
-  if (!navigator.geolocation) { fallo = 'Este navegador no da la ubicación. Busca por pueblo o ciudad.'; return pinta(); }
-  const n = ++turno; estado = 'sitio'; fallo = ''; if (ruta() !== 'inicio') ve('inicio'); else pinta();
-  navigator.geolocation.getCurrentPosition(({ coords: c }) => { if (n !== turno) return; guarda('gps', true); carga({ la: c.latitude, lo: c.longitude, n: '', gps: true }); },
-    (e) => { if (n !== turno) return; estado = ''; fallo = e.code === 1 ? 'La app no tiene permiso para ver tu ubicación. Dáselo en los ajustes del móvil, en Privacidad → Localización, o busca por pueblo.' : 'No se ha podido encontrar tu ubicación. Prueba otra vez o busca por pueblo.'; pinta(); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+/* ---------- ubicación de partida ---------- */
+function pideGps() {
+  if (solicitudGps) return solicitudGps;
+  falloGps = '';
+  solicitudGps = new Promise((ok, error) => {
+    if (!navigator.geolocation) return error(new Error('Ubicación no disponible'));
+    navigator.geolocation.getCurrentPosition(({ coords }) => ok({ la: coords.latitude, lo: coords.longitude, leida: Date.now() }),
+      error, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  }).then((punto) => {
+    ubicacion = punto;
+    guarda('gps', true);
+    return punto;
+  }, (e) => {
+    ubicacion = null;
+    if (!navigator.geolocation) falloGps = 'Este navegador no facilita tu ubicación.';
+    else if (e.code === 1) {
+      guarda('gps', false);
+      falloGps = 'Permite el acceso a tu ubicación en los ajustes del navegador o del móvil.';
+    } else falloGps = 'No se ha podido obtener tu ubicación. Vuelve a intentarlo.';
+    throw e;
+  }).finally(() => { solicitudGps = null; });
+  return solicitudGps;
+}
+
+async function permisoGps() {
+  if (!navigator.geolocation) return false;
+  try {
+    const permiso = await navigator.permissions?.query({ name: 'geolocation' });
+    if (permiso) return permiso.state === 'granted';
+  } catch {}
+  return lee('gps', false);
+}
+
+function repintaDistancias() {
+  if ((ruta() === 'inicio' || ruta() === 'guardadas') && !$('dialog[open]')) pinta();
+}
+
+async function actualizaOrigen({ solicitar = false, actualizarCerca = false } = {}) {
+  const n = turno, anterior = ubicacion;
+  if (!solicitar && !await permisoGps()) {
+    if (anterior && ubicacion === anterior && !solicitudGps) {
+      ubicacion = null;
+      repintaDistancias();
+    }
+    return;
+  }
+  if (actualizarCerca && n === turno && !estado && lugar?.gps && ruta() === 'inicio') return localiza(true);
+  const lectura = pideGps();
+  if (!origen()) repintaDistancias();
+  await lectura.catch(() => {});
+  repintaDistancias();
+}
+
+async function localiza(enFondo = false, alcance) {
+  const n = ++turno;
+  if (!enFondo) { estado = 'sitio'; fallo = ''; ve('inicio'); }
+  try {
+    const { la, lo } = await pideGps();
+    if (n === turno) return carga({ la, lo, n: '', gps: true }, alcance);
+  } catch {
+    if (n === turno && !enFondo) { estado = ''; fallo = falloGps; }
+  }
+  repintaDistancias();
 }
 let tn = 0, sitios = [];
 const busquedas = new Map();
@@ -144,28 +209,39 @@ const ruta = () => { const h = location.hash.slice(1); return TITULO[h] || h ===
 const lado = (p) => p.x ? `<span class="h">${p.x.h}<small>${cuando(p.x)}</small></span>` : D.conHorario(p) ? '<span class="h sin">Horario<br>parcial</span>' : `<span class="h sin">Sin horario${p.tel ? '<br>Hay teléfono' : ''}</span>`;
 const fila = (p) => `<button class="fila" data-p="${esc(p.id)}"><span class="t">${esc(p.n)}<small>${[p.k != null && dist(p.k), p.v, p.discrepan ? 'Horario por confirmar' : p.x?.hueco && 'faltan días'].filter(Boolean).map(esc).join(' · ')}</small></span>${lado(p)}</button>`;
 const avisoDia = (esEspana) => { const e = esEspana && D.especial(new Date()); return e ? `<div class="aviso-dia">${ico('aviso')}<span>Hoy es ${esc(e)}. Las parroquias suelen cambiar el horario: confírmalo antes de ir.</span></div>` : ''; };
+function avisoOrigen() {
+  if (origen()) return '';
+  if (solicitudGps) return '<p class="intro" role="status">Buscando tu ubicación…</p>';
+  if (!navigator.geolocation) return '<p class="intro">Este navegador no facilita tu ubicación.</p>';
+  const mensaje = falloGps && falloGps !== fallo ? falloGps : 'Activa la ubicación para ver las distancias desde donde estás.';
+  return `<div class="aviso-dia">${ico('cerca')}<span>${esc(mensaje)} <button type="button" data-origen style="border:0;background:none;padding:0;color:var(--app);font:inherit;font-weight:750">Usar mi ubicación</button></span></div>`;
+}
 const V = {
   inicio() {
     if (!lugar && !estado) return `<section class="lectura-portada"><div class="rotulo-lectura">Iglesias a tu alrededor</div><div class="titulo-lectura"><h1>¿Dónde hay misa?</h1></div><p>La app busca las iglesias cercanas y te dice la próxima misa. Si no hay horario publicado, te da la dirección y el teléfono.</p>
       <div class="continuar"><button data-gps style="flex:1;width:auto;border-radius:50px;background:var(--ink);color:var(--paper);display:flex;align-items:center;justify-content:center;gap:11px;font:730 17px/1.3 var(--fu)">${ico('cerca')}Buscar cerca de mí</button></div></section>${fallo ? `<div class="aviso-dia">${ico('aviso')}<span>${esc(fallo)}</span></div>` : ''}<a class="acceso" href="#buscar" style="margin-top:22px">${ico('buscar')}<span><strong>Buscar por pueblo o ciudad</strong><small>Para un viaje o si no quieres dar tu ubicación</small></span>${ico('der')}</a>`;
-    const L = lista(), donde = lugar?.gps ? 'cerca de ti' : lugar?.n ? 'en ' + lugar.n : '', ord = (a, b) => (a.x ? 0 : 1) - (b.x ? 0 : 1) || (a.x ? a.x.t - b.x.t : 0) || a.k - b.k;
+    const L = lista(), conOrigen = !!origen();
+    const donde = lugar?.gps ? (conOrigen ? 'cerca de ti' : 'en tu última zona') : lugar?.n ? 'en ' + lugar.n : '';
+    const orden = conOrigen ? aj.orden : 'hora';
     if (estado === 'sitio' || (estado && !L.length)) return `<div class="vacio" role="status"><div class="gira"></div><p>${estado === 'sitio' ? 'Buscando dónde estás…' : 'Buscando iglesias…'}</p></div>`;
     // Primero, la misa a la que da tiempo a llegar; entre las de la misma media hora, la más cercana.
-    const C = L.filter((p) => p.y).sort((a, b) => Math.floor(a.y.t / 18e5) - Math.floor(b.y.t / 18e5) || Number(a.discrepan) - Number(b.discrepan) || Number(!!(b.of || b.mio)) - Number(!!(a.of || a.mio)) || a.k - b.k), m = C[0];
+    const C = L.filter((p) => p.y).sort((a, b) => Math.floor(a.y.t / 18e5) - Math.floor(b.y.t / 18e5) || Number(a.discrepan) - Number(b.discrepan) || Number(!!(b.of || b.mio)) - Number(!!(a.of || a.mio)) || porDistancia(a, b)), m = C[0];
     const avisoHorario = m?.discrepan ? 'Las fuentes indican horas distintas.' : m?.of ? '' : 'Horario orientativo.';
     const enlaceHorario = m?.u && m.fu !== 'Ember' ? `<a href="${esc(m.u)}" target="_blank" rel="noopener">${esc(m.fu)}</a>. ` : '';
     const notaHorario = m?.mio ? 'Horario apuntado por ti.' : enlaceHorario + avisoHorario;
-    const cab = m ? `<section class="lectura-portada"><div class="rotulo-lectura">${m.discrepan ? 'Horario por confirmar' : 'Próxima misa'} ${esc(donde)}</div><div class="titulo-lectura"><h1>${cuando(m.y)}, ${m.y.h}</h1></div><div class="referencia-lectura">${esc([m.n, m.v].filter(Boolean).join(' · '))}</div><p>A ${dist(m.k)}${lugar.gps ? ', ' + llega(m.k) : ' del punto de búsqueda'}. ${notaHorario}</p>
+    const recorrido = m?.k == null ? '' : `A ${dist(m.k)} de ti${estimaViaje(m) ? ', ' + llega(m.k) : ''}. `;
+    const cab = m ? `<section class="lectura-portada"><div class="rotulo-lectura">${m.discrepan ? 'Horario por confirmar' : 'Próxima misa'} ${esc(donde)}</div><div class="titulo-lectura"><h1>${cuando(m.y)}, ${m.y.h}</h1></div><div class="referencia-lectura">${esc([m.n, m.v].filter(Boolean).join(' · '))}</div><p>${recorrido}${notaHorario}</p>
       <div class="continuar"><a href="${esc(rutaA(m))}" target="_blank" rel="noopener">${ico('ruta')}Cómo llegar${ico('flecha')}</a>${m.tel ? `<a class="icono-solo" href="tel:${esc(nTel(m))}" aria-label="Llamar a la parroquia">${ico('tel')}</a>` : ''}<button data-p="${esc(m.id)}" aria-label="Ver el horario completo">${ico('info')}</button></div></section>`
       : `<section class="lectura-portada"><div class="rotulo-lectura">Iglesias ${esc(donde)}</div><div class="titulo-lectura"><h1>${L.length ? 'Sin horario disponible' : 'Sin iglesias católicas encontradas'}</h1></div><p>${L.length ? 'Abre una iglesia para consultar su web o llamar.' : lugar.gps ? 'Prueba a buscar más lejos o por localidad.' : 'Prueba a buscar otra localidad.'}</p></section>`;
-    return cab + avisoDia(lugar.pais === 'es' || L.some((p) => p.pais === 'es')) + (fallo ? `<div class="aviso-dia">${ico('aviso')}<span>${esc(fallo)} <button data-otra style="border:0;background:none;padding:0;color:var(--app);font:inherit;font-weight:750">Reintentar</button></span></div>` : '') + `<div class="titulo-explorar"><h2>${L.length} ${L.length === 1 ? 'iglesia católica' : 'iglesias católicas'} ${lugar.gps ? `a ${radio || 5} km` : esc(donde)}</h2><button data-gps style="border:0;background:none;color:var(--app);font:700 14px/1.3 var(--fu);min-height:44px" ${estado ? 'disabled' : ''}>${estado ? 'Buscando…' : 'Actualizar'}</button></div>
-      <div class="seg" role="group" aria-label="Ordenar">${[['distancia', 'Por distancia'], ['hora', 'Por hora']].map(([k, t]) => `<button data-orden="${k}" class="${aj.orden === k ? 'on' : ''}" aria-pressed="${aj.orden === k}">${t}</button>`).join('')}</div>
-      ${L.length ? `<div class="list" style="overflow:hidden;margin-top:12px">${(aj.orden === 'hora' ? [...L].sort(ord) : L).map(fila).join('')}</div>` : ''}${lugar.gps && (radio || 5) < 50 ? `<button class="negro" data-lejos ${estado ? 'disabled' : ''}>${ico('buscar')}Buscar más lejos</button>` : ''}<p class="pie-ajustes">© colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>. ${L.some((p) => p.enlaceEmber) ? '<button type="button" data-hoja="fuentes" style="border:0;background:none;color:inherit;font:inherit;padding:0;text-decoration:underline">Fuentes de los horarios</button>. ' : ''}Distancias en línea recta.</p>`;
+    return cab + avisoDia(lugar.pais === 'es' || L.some((p) => p.pais === 'es')) + (fallo ? `<div class="aviso-dia">${ico('aviso')}<span>${esc(fallo)} <button data-otra style="border:0;background:none;padding:0;color:var(--app);font:inherit;font-weight:750">Reintentar</button></span></div>` : '') + `<div class="titulo-explorar"><h2>${L.length} ${L.length === 1 ? 'iglesia católica' : 'iglesias católicas'} ${lugar.gps && conOrigen ? `a ${radio || 5} km` : esc(donde)}</h2><button data-gps style="border:0;background:none;color:var(--app);font:700 14px/1.3 var(--fu);min-height:44px" ${estado ? 'disabled' : ''}>${estado ? 'Buscando…' : 'Actualizar'}</button></div>
+      ${L.length ? avisoOrigen() : ''}
+      <div class="seg" role="group" aria-label="Ordenar">${[['distancia', 'Por distancia'], ['hora', 'Por hora']].map(([k, t]) => `<button data-orden="${k}" class="${orden === k ? 'on' : ''}" aria-pressed="${orden === k}" ${k === 'distancia' && !conOrigen ? 'disabled' : ''}>${t}</button>`).join('')}</div>
+      ${L.length ? `<div class="list" style="overflow:hidden;margin-top:12px">${(orden === 'hora' ? [...L].sort(porHora) : L).map(fila).join('')}</div>` : ''}${lugar.gps && (radio || 5) < 50 ? `<button class="negro" data-lejos ${estado ? 'disabled' : ''}>${ico('buscar')}Buscar más lejos</button>` : ''}<p class="pie-ajustes">© colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>. ${L.some((p) => p.enlaceEmber) ? '<button type="button" data-hoja="fuentes" style="border:0;background:none;color:inherit;font:inherit;padding:0;text-decoration:underline">Fuentes de los horarios</button>. ' : ''}${conOrigen ? 'Distancias en línea recta desde tu ubicación.' : ''}</p>`;
   },
   buscar: () => `<form class="sbox" role="search">${ico('buscar')}<input id="q" type="search" placeholder="Pueblo, ciudad o dirección" aria-label="Pueblo, ciudad o dirección" autocomplete="off" enterkeyhint="search"></form><p class="intro" id="qn" role="status">Escribe el sitio y toca Buscar en el teclado.</p><div class="list" id="lq" style="margin-top:14px;overflow:hidden" hidden></div><button class="negro" data-gps>${ico('cerca')}Cerca de mí</button>`,
   guardadas() {
-    const ahora = new Date(), L = fichasGuardadas().map((p) => ({ ...p, k: lugar ? D.km(lugar, p) : null, x: D.proxima(p, ahora) }));
-    if (L.length) return `<div class="lh">Tus parroquias</div><div class="list" style="overflow:hidden">${L.map(fila).join('')}</div><p class="pie-ajustes">Se ven también sin conexión.</p>`;
+    const ahora = new Date(), punto = origen(), L = fichasGuardadas().map((p) => ({ ...p, k: distanciaDesdeMi(p, punto), x: D.proxima(p, ahora) }));
+    if (L.length) return `<div class="lh">Tus parroquias</div>${avisoOrigen()}<div class="list" style="overflow:hidden">${L.map(fila).join('')}</div><p class="pie-ajustes">Se ven también sin conexión.</p>`;
     return `<div class="vacio">${ico('marca')}<p>${guardadas.length ? 'Pendientes de confirmar como católicas' : 'Aún no hay parroquias guardadas.'}</p><p class="intro">${guardadas.length ? 'Vuelve a buscar en la localidad de la iglesia.' : 'Abre una iglesia y toca Guardar.'}</p></div>`;
   },
   ajustes: () => `<div class="em-menu em-ajustes"><section class="em-menu em-grupo"><h2>Opciones</h2><div class="em-lista">${[['mapa', 'Fondo y mapas', 'aa'], ['info', 'De dónde salen los horarios', 'fuentes'], ['actualizar', 'Buscar actualizaciones', 'version'], ['instalar', 'Instalación y uso sin conexión', 'instalar']].map(([i, t, a]) => `<button type="button" class="em-fila" data-hoja="${a}">${emi(i)}<span>${t}</span>${emi('der')}</button>`).join('')}<a class="em-fila" href="#misal">${emi('libro')}<span>Abrir el Misal</span>${emi('der')}</a></div></section><p class="em-pie">Versión ${VERSION}</p>
@@ -189,7 +265,10 @@ function pinta(paso) {
   if (paso) { delete main.dataset.emPaso; void main.offsetWidth; main.dataset.emPaso = paso; } scrollTo(0, igual ? y : 0);
   if (v === 'buscar') $('.sbox').onsubmit = (e) => { e.preventDefault(); const q = $('#q').value.trim(); $('#q').blur(); if (q.length > 1) buscaPueblo(q); };
 }
-addEventListener('hashchange', () => pinta('tab'));
+addEventListener('hashchange', () => {
+  pinta('tab');
+  if (ruta() === 'guardadas' && guardadas.length && !origen()) actualizaOrigen();
+});
 
 /* ---------- hojas ---------- */
 function hoja(titulo, html, monta, { deslizable = false } = {}) {
@@ -393,7 +472,7 @@ function abreP(id) {
   const contraste = alternativas.length ? `<p class="em-nota"><b>Horario por confirmar.</b> ${alternativas.map((a) => `<a href="${esc(a.u)}" target="_blank" rel="noopener">${esc(a.fu)}</a>`).join(' y ')} ${alternativas.length === 1 ? 'publica' : 'publican'} horas distintas para ese día.</p>` : '';
   const creditoEmber = p.enlaceEmber && (p.fu !== 'Ember' || p.mio) ? `<p class="em-nota">Ficha adicional en <a href="${esc(p.enlaceEmber)}" target="_blank" rel="noopener">Ember</a>.</p>` : '';
   const sin = tb ? '' : `<p class="em-nota">${est && D.conHorario(p) ? `No consta el horario de ${est}.` : p.crudo ? `El mapa lo publica así. «${esc(p.crudo)}»` : 'No hay horario disponible en las fuentes consultadas.'} ${p.tel ? 'Consulta el horario con la parroquia.' : ''}</p>`;
-  hoja(p.n, `<p class="dir"><span data-dir>${esc(p.d || (p.v ? p.v : 'Buscando la dirección…'))}</span>${p.tel ? `<small>Teléfono ${esc(p.tel)}</small>` : '<small>Teléfono: no consta</small>'}${p.k != null ? `<small>A ${dist(p.k)}</small>` : ''}${p.sin ? '<small>El mapa no indica si es católica.</small>' : ''}</p>
+  hoja(p.n, `<p class="dir"><span data-dir>${esc(p.d || (p.v ? p.v : 'Buscando la dirección…'))}</span>${p.tel ? `<small>Teléfono ${esc(p.tel)}</small>` : '<small>Teléfono: no consta</small>'}${p.k != null ? `<small>A ${dist(p.k)} de ti</small>` : ''}${p.sin ? '<small>El mapa no indica si es católica.</small>' : ''}</p>
     <div class="tres"><a href="${esc(rutaA(p))}" target="_blank" rel="noopener">${emi('ruta')}Cómo llegar</a>${p.tel ? `<a href="tel:${esc(nTel(p))}">${emi('tel')}Llamar</a>` : `<a href="${esc(enMapa(p))}" target="_blank" rel="noopener">${emi('tel')}Buscar teléfono</a>`}<button type="button" data-guarda aria-pressed="${es}">${emi('marca')}<span>${es ? 'Guardada' : 'Guardar'}</span></button></div>
     <h3>Misas${est && !p.mio ? ` · horario de ${est}` : ''}</h3>${contraste}${tb}${sin}${(p.pais === 'es' || p.fija) && D.especial(hoy) ? `<p class="em-nota"><b>Hoy es ${esc(D.especial(hoy))}: el horario puede ser distinto.</b></p>` : ''}${fuente}${creditoEmber}
     <a class="em-enlace" href="${esc(enRed(p))}" target="_blank" rel="noopener">Buscar el horario en internet${emi('der')}</a>${p.web ? `<a class="em-enlace" href="${esc(p.web)}" target="_blank" rel="noopener">Web de la parroquia${emi('der')}</a>` : ''}<button type="button" class="em-enlace" data-edita>${tb ? 'Corregir el horario' : 'Apuntar el horario'}${emi('lapiz')}</button>`, async (d, q) => {
@@ -416,7 +495,7 @@ const H = {
   aa: () => hoja('Fondo y mapas', `<h3>Fondo</h3><div class="em-fondos" role="group" aria-label="Fondo">${[['auto', 'Auto'], ['blanco', 'Blanco'], ['claro', 'Claro'], ['noche', 'Noche']].map(([f, t]) => `<button type="button" data-f="${f}"><span aria-hidden="true" data-muestra="${f}"></span>${t}</button>`).join('')}</div><h3>Abrir «Cómo llegar» con</h3>${selector('mapas', 'Mapas', aj.mapas, [['auto', 'Auto'], ['apple', 'Apple'], ['google', 'Google']])}<button type="button" class="em-principal" data-cierra>Listo</button>`, (d) => {
     const m = () => d.querySelectorAll('[data-f]').forEach((b) => { const s = b.dataset.f === aj.fondo; b.setAttribute('aria-pressed', s); b.firstChild.innerHTML = s ? emi('visto') : 'Aa'; }); m();
     d.addEventListener('click', (e) => { const b = e.target.closest('[data-f],[data-v]'); if (!b) return; if (b.dataset.f) { aj.fondo = b.dataset.f; m(); } else { aj.mapas = b.dataset.v; [...b.parentNode.children].forEach((x) => x.setAttribute('aria-pressed', x === b)); } guarda('ajustes', aj); ponFondo(); }); d.addEventListener('close', () => pinta()); }),
-  fuentes: () => hoja('De dónde salen los horarios', `<h3>Parroquias y diócesis</h3><p class="em-nota">Los horarios publicados por la iglesia tienen prioridad. En cada ficha puedes abrir su fuente y ver la fecha si consta.</p><h3>Ember y OpenStreetMap</h3><p class="em-nota">La app consulta ambos servicios al buscar cerca de ti o por localidad. <a href="https://ember.dpgu.me/app/" target="_blank" rel="noopener">Ember</a> aporta horarios de misa. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> aporta ubicaciones y, cuando están publicados, horarios orientativos.</p><h3>Tu ubicación</h3><p class="em-nota">Se guarda en este dispositivo y se envía redondeada a unos 100 metros a los buscadores. Para resolver el nombre de la localidad se utiliza <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener">Nominatim</a> al pulsar Buscar.</p><h3>Tu horario</h3><p class="em-nota">Puedes apuntar un horario para consultarlo en este dispositivo.</p><button type="button" class="em-principal" data-cierra>Listo</button>`),
+  fuentes: () => hoja('De dónde salen los horarios', `<h3>Parroquias y diócesis</h3><p class="em-nota">Los horarios publicados por la iglesia tienen prioridad. En cada ficha puedes abrir su fuente y ver la fecha si consta.</p><h3>Ember y OpenStreetMap</h3><p class="em-nota">La app consulta ambos servicios al buscar cerca de ti o por localidad. <a href="https://ember.dpgu.me/app/" target="_blank" rel="noopener">Ember</a> aporta horarios de misa. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> aporta ubicaciones y, cuando están publicados, horarios orientativos.</p><h3>Tu ubicación</h3><p class="em-nota">Las distancias se calculan en este dispositivo. Al buscar cerca de ti se consulta a los proveedores con tu ubicación redondeada a unos 100 metros. Al buscar por localidad los proveedores reciben la zona elegida. <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener">Nominatim</a> resuelve el nombre de la localidad al pulsar Buscar.</p><h3>Tu horario</h3><p class="em-nota">Puedes apuntar un horario para consultarlo en este dispositivo.</p><button type="button" class="em-principal" data-cierra>Listo</button>`),
   instalar: () => hoja('Instalación y uso sin conexión', `<h3>En iPhone y iPad</h3><p class="em-nota">Abre esta página en Safari, toca Compartir y elige «Añadir a pantalla de inicio».</p><h3>En Android</h3><p class="em-nota">En el menú de Chrome, elige «Instalar aplicación».</p><h3>Sin conexión</h3><p class="em-nota">Se ven la última búsqueda y tus parroquias guardadas. Para buscar en otro sitio hace falta internet.</p><button type="button" class="em-principal" data-cierra>Listo</button>`),
   version: () => hoja('Actualizaciones', '<p class="em-nota" role="status">Buscando actualizaciones…</p><div data-b></div>', async (h, q) => {
     const di = (t, b = '') => { q('.em-nota').textContent = t; q('[data-b]').innerHTML = b; };
@@ -427,8 +506,11 @@ const H = {
   }),
 };
 document.addEventListener('click', (e) => {
-  const x = e.target.closest('[data-gps],[data-otra],[data-lejos],[data-orden],[data-p],[data-hoja],[data-sitio]'); if (!x || x.closest('dialog')) return; const d = x.dataset;
-  if ('gps' in d) { if (vista === 'inicio' && lugar && !lugar.gps && x.closest('.titulo-explorar')) carga(lugar, radio); else localiza(); } else if ('otra' in d) carga(lugar, radio); else if ('lejos' in d) carga(lugar, { 5: 12, 12: 25 }[radio || 5] || 50);
+  const x = e.target.closest('[data-gps],[data-origen],[data-otra],[data-lejos],[data-orden],[data-p],[data-hoja],[data-sitio]'); if (!x || x.closest('dialog')) return; const d = x.dataset;
+  if ('gps' in d) { if (vista === 'inicio' && lugar && !lugar.gps && x.closest('.titulo-explorar')) carga(lugar, radio); else localiza(); }
+  else if ('origen' in d) actualizaOrigen({ solicitar: true });
+  else if ('otra' in d) { if (lugar?.gps) localiza(false, radio); else carga(lugar, radio); }
+  else if ('lejos' in d) localiza(false, { 5: 12, 12: 25 }[radio || 5] || 50);
   else if (d.orden) { aj.orden = d.orden; guarda('ajustes', aj); pinta(); } else if (d.p) abreP(d.p); else if (d.hoja) H[d.hoja](); else if ('sitio' in d && sitios[Number(d.sitio)]) { location.hash = ''; carga(sitios[Number(d.sitio)]); }
 });
 document.addEventListener('change', (e) => { if (e.target.matches('[data-des]')) { aj.desenfoque = e.target.checked; guarda('ajustes', aj); ponFondo(); } });
@@ -439,11 +521,23 @@ function ponFondo() { const f = aj.fondo === 'auto' ? (oscuro.matches ? 'noche' 
 oscuro.addEventListener('change', ponFondo);
 let reg = null; const hay = () => reg?.waiting && reg.active;
 if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((r) => { reg = r; if (hay()) H.version(); r.addEventListener('updatefound', () => { const n = r.installing; n?.addEventListener('statechange', () => { if (n.state === 'installed' && r.active && !$('dialog[open]')) setTimeout(() => { if (hay()) H.version(); }, 80); }); }); }).catch(() => {});
-let visto = Date.now(); document.addEventListener('visibilitychange', () => { if (document.hidden) { visto = Date.now(); return; } reg?.update().catch(() => {}); if ($('dialog[open]') || vista === 'buscar') return; if (lugar?.gps && Date.now() - visto > 6e5 && vista === 'inicio') localiza(); else pinta(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  reg?.update().catch(() => {});
+  if ($('dialog[open]') || vista === 'buscar') return;
+  pinta();
+  if ((vista === 'inicio' && lugar) || (vista === 'guardadas' && guardadas.length)) {
+    actualizaOrigen({ actualizarCerca: !origen() });
+  }
+});
 setInterval(() => { if (!document.hidden && !estado && vista === 'inicio' && lugar && !$('dialog[open]')) pinta(); }, 6e4);
 Cristal.monta(PEST.map(([k, n, t]) => `<a href="#${k === 'inicio' ? '' : k}" draggable="false">${ico(n)}<span>${t}</span></a>`).join(''), (i) => ve(PEST[i][0]));
 ponFondo();
-fetch('parroquias.json').then((r) => r.json()).then((j) => { fijas = j; }).catch(() => {}).finally(() => { if (ruta() !== 'buscar') pinta(); if (!estado && lugar?.gps && lee('gps')) localizaEnFondo(); setTimeout(() => { $('#marca-inicial')?.classList.add('salida'); setTimeout(() => $('#marca-inicial')?.remove(), 390); }, Math.max(0, 800 - (performance.now() - (window.comienzo || 0)))); });
-// Al abrir se enseña lo último y se actualiza por detrás, sin pantalla de espera.
-function localizaEnFondo() { const n = ++turno; navigator.geolocation?.getCurrentPosition(({ coords: c }) => { if (n === turno) carga({ la: c.latitude, lo: c.longitude, n: '', gps: true }); }, () => {}, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }); }
+fetch('parroquias.json').then((r) => r.json()).then((j) => { fijas = j; }).catch(() => {}).finally(() => {
+  if (ruta() !== 'buscar') pinta();
+  if (!estado && ((ruta() === 'inicio' && lugar) || (ruta() === 'guardadas' && guardadas.length))) {
+    actualizaOrigen({ actualizarCerca: true });
+  }
+  setTimeout(() => { $('#marca-inicial')?.classList.add('salida'); setTimeout(() => $('#marca-inicial')?.remove(), 390); }, Math.max(0, 800 - (performance.now() - (window.comienzo || 0))));
+});
 })();

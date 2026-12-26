@@ -16,6 +16,8 @@ assert.deepEqual(D.osmHoras('Mo-Fr 19:00; Sa 18:00,20:00; Su,PH 10:00,12:00'), {
 assert.deepEqual(D.osmHoras('Su 09:00-10:00'), { 0: ['9:00'] }); assert.equal(D.osmHoras('Domingos a las 12'), null); assert.equal(D.osmHoras('Su[1] 12:00'), null); assert.equal(D.osmHoras('Jul-Aug Su 12:00'), null);
 assert.deepEqual(D.horas('10.30, 19:30 y 12'), ['10:30', '12:00', '19:30']); assert.deepEqual(D.horas('nada'), []); assert.deepEqual(D.horas('99:99'), []);
 const aqui = { la: 40.19, lo: -3.84 }, o = (id, lat, lon, tags) => ({ type: 'node', id, lat, lon, tags: { religion: 'christian', ...tags } });
+const antipodal = D.km({ la: 3 / 37, lo: 0 }, { la: -3 / 37, lo: 180 });
+assert.ok(Math.abs(antipodal - Math.PI * 6371) < 0.001);
 const U = D.une([o(1, 40.19157, -3.83789, { name: 'Iglesia de San Andrés Apóstol' }), o(2, 40.19159, -3.8379, { name: 'San Andrés', phone: '1' }), o(3, 40.2, -3.84, { name: 'Iglesia Evangélica' }), o(4, 40.2, -3.84, { name: 'Ermita del Cristo', denomination: 'catholic' }), o(5, 40.2, -3.84, {})], Object.values(P), aqui, 3);
 assert.deepEqual(U.map((p) => p.id), ['cubas-san-andres', 'cubas-santa-juana', 'grinon-asuncion', 'casarrubuelos-santiago', 'n4']); assert.equal(U[0].la, 40.19157); assert.equal(U[0].tel, '627 483 472');
 
