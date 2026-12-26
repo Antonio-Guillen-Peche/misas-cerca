@@ -51,7 +51,7 @@ const Datos = (() => {
       return otras?.length && (otras.length !== principal.length || otras.some((h, i) => h !== principal[i]));
     }) : [];
   }
-  const km = (a, b) => { const r = Math.PI / 180, x = Math.sin((b.la - a.la) * r / 2) ** 2 + Math.cos(a.la * r) * Math.cos(b.la * r) * Math.sin((b.lo - a.lo) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)); };
+  const km = (a, b) => { const r = Math.PI / 180, x = Math.sin((b.la - a.la) * r / 2) ** 2 + Math.cos(a.la * r) * Math.cos(b.la * r) * Math.sin((b.lo - a.lo) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(Math.min(1, x))); };
   // Aproximado: línea recta más un 30 %, a 4,5 km/h andando o 40 km/h en coche.
   const viaje = (k) => k <= 1.3 ? { min: Math.max(1, Math.round(k * 1.3 / 4.5 * 60)), pie: true } : { min: Math.round(3 + k * 1.3 / 40 * 60), pie: false };
   const horas = (s) => [...new Set([...String(s).matchAll(/(?<!\d)(\d{1,2})(?:\s*[:.hH]\s*(\d{2}))?(?!\d)/g)].filter((m) => +m[1] < 24 && +(m[2] || 0) < 60).map((m) => +m[1] + ':' + (m[2] || '00')))].sort((a, b) => minutos(a) - minutos(b));
