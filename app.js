@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.3.5', D = Datos;
+const VERSION = '1.3.6', D = Datos;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -226,11 +226,9 @@ const V = {
     if (estado === 'sitio' || (estado && !L.length)) return `<div class="vacio" role="status"><div class="gira"></div><p>${estado === 'sitio' ? 'Buscando dónde estás…' : 'Buscando iglesias…'}</p></div>`;
     // Primero, la misa a la que da tiempo a llegar; entre las de la misma media hora, la más cercana.
     const C = L.filter((p) => p.y).sort((a, b) => Math.floor(a.y.t / 18e5) - Math.floor(b.y.t / 18e5) || Number(a.discrepan) - Number(b.discrepan) || Number(!!(b.of || b.mio)) - Number(!!(a.of || a.mio)) || porDistancia(a, b)), m = C[0];
-    const avisoHorario = m?.discrepan ? 'Las fuentes indican horas distintas.' : m?.of ? '' : 'Horario orientativo.';
-    const enlaceHorario = m?.u && m.fu !== 'Ember' ? `<a href="${esc(m.u)}" target="_blank" rel="noopener">${esc(m.fu)}</a>. ` : '';
-    const notaHorario = m?.mio ? 'Horario apuntado por ti.' : enlaceHorario + avisoHorario;
-    const recorrido = m?.k == null ? '' : `A ${dist(m.k)} de ti${estimaViaje(m) ? ', ' + llega(m.k) : ''}. `;
-    const cab = m ? `<section class="lectura-portada"><div class="rotulo-lectura">${m.discrepan ? 'Horario por confirmar' : 'Próxima misa'} ${esc(donde)}</div><div class="titulo-lectura"><h1>${cuando(m.y)}, ${m.y.h}</h1></div><div class="referencia-lectura">${esc([m.n, m.v].filter(Boolean).join(' · '))}</div><p>${recorrido}${notaHorario}</p>
+    const avisoHorario = m?.discrepan ? 'Los horarios publicados difieren.' : m && !m.of && !m.mio ? 'Horario orientativo.' : '';
+    const recorrido = m?.k == null ? '' : `<p>A ${dist(m.k)} de ti${estimaViaje(m) ? ', ' + llega(m.k) : ''}.</p>`;
+    const cab = m ? `<section class="lectura-portada"><div class="rotulo-lectura">${m.discrepan ? 'Horario por confirmar' : 'Próxima misa'} ${esc(donde)}</div><div class="titulo-lectura"><h1>${cuando(m.y)}, ${m.y.h}</h1></div><div class="referencia-lectura">${esc([m.n, m.v].filter(Boolean).join(' · '))}</div>${recorrido}${avisoHorario ? `<p>${avisoHorario}</p>` : ''}
       <div class="continuar"><a href="${esc(rutaA(m))}" target="_blank" rel="noopener">${ico('ruta')}Cómo llegar${ico('flecha')}</a>${m.tel ? `<a class="icono-solo" href="tel:${esc(nTel(m))}" aria-label="Llamar a la parroquia">${ico('tel')}</a>` : ''}<button data-p="${esc(m.id)}" aria-label="Ver el horario completo">${ico('info')}</button></div></section>`
       : `<section class="lectura-portada"><div class="rotulo-lectura">Iglesias ${esc(donde)}</div><div class="titulo-lectura"><h1>${L.length ? 'Sin horario disponible' : 'Sin iglesias católicas encontradas'}</h1></div><p>${L.length ? 'Abre una iglesia para consultar su web o llamar.' : lugar.gps ? 'Prueba a buscar más lejos o por localidad.' : 'Prueba a buscar otra localidad.'}</p></section>`;
     return cab + avisoDia(lugar.pais === 'es' || L.some((p) => p.pais === 'es')) + (fallo ? `<div class="aviso-dia">${ico('aviso')}<span>${esc(fallo)} <button data-otra style="border:0;background:none;padding:0;color:var(--app);font:inherit;font-weight:750">Reintentar</button></span></div>` : '') + `<div class="titulo-explorar"><h2>${L.length} ${L.length === 1 ? 'iglesia católica' : 'iglesias católicas'} ${lugar.gps && conOrigen ? `a ${radio || 5} km` : esc(donde)}</h2><button data-gps style="border:0;background:none;color:var(--app);font:700 14px/1.3 var(--fu);min-height:44px" ${estado ? 'disabled' : ''}>${estado ? 'Buscando…' : 'Actualizar'}</button></div>
@@ -496,6 +494,55 @@ function edita(p) {
   });
 }
 const selector = (n, tit, v, L) => `<div class="em-selector" role="group" aria-label="${tit}" data-s="${n}">${L.map(([x, t]) => `<button type="button" data-v="${x}" aria-pressed="${x === v}">${t}</button>`).join('')}</div>`;
+
+// El aviso carga el mensaje y su posición desde el mismo archivo de la app.
+const estiloActualizaciones = document.createElement('style');
+estiloActualizaciones.textContent = `
+dialog.em-hoja.em-actualizaciones[open] {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
+           max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  overflow: hidden;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+}
+.em-actualizaciones .em-superficie {
+  width: 100%;
+  max-width: 420px;
+  max-height: 100%;
+  padding-bottom: 16px;
+  background: var(--em-papel);
+  border-radius: 24px;
+  box-shadow: 0 8px 36px #1618231f;
+}
+.em-actualizaciones .em-titulo { min-height: 56px; padding-block: 12px; }
+.em-actualizaciones .em-contenido { padding-block: 0; }
+.em-actualizaciones p.em-nota {
+  display: grid;
+  align-content: center;
+  min-height: 68px;
+  margin-block: 0;
+  padding-block: 10px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .em-actualizaciones[open] .em-superficie { animation: aparecer-actualizaciones 160ms ease-out; }
+  @keyframes aparecer-actualizaciones { from { opacity: 0; } to { opacity: 1; } }
+}
+`;
+document.head.append(estiloActualizaciones);
+
 const H = {
   aa: () => hoja('Fondo y mapas', `<h3>Fondo</h3><div class="em-fondos" role="group" aria-label="Fondo">${[['auto', 'Auto'], ['blanco', 'Blanco'], ['claro', 'Claro'], ['noche', 'Noche']].map(([f, t]) => `<button type="button" data-f="${f}"><span aria-hidden="true" data-muestra="${f}"></span>${t}</button>`).join('')}</div><h3>Abrir «Cómo llegar» con</h3>${selector('mapas', 'Mapas', aj.mapas, [['auto', 'Auto'], ['apple', 'Apple'], ['google', 'Google']])}<button type="button" class="em-principal" data-cierra>Listo</button>`, (d) => {
     const m = () => d.querySelectorAll('[data-f]').forEach((b) => { const s = b.dataset.f === aj.fondo; b.setAttribute('aria-pressed', s); b.firstChild.innerHTML = s ? emi('visto') : 'Aa'; }); m();
