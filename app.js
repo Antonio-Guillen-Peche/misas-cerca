@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.3.6', D = Datos;
+const VERSION = '1.3.7', D = Datos;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -495,50 +495,16 @@ function edita(p) {
 }
 const selector = (n, tit, v, L) => `<div class="em-selector" role="group" aria-label="${tit}" data-s="${n}">${L.map(([x, t]) => `<button type="button" data-v="${x}" aria-pressed="${x === v}">${t}</button>`).join('')}</div>`;
 
-// El aviso carga el mensaje y su posición desde el mismo archivo de la app.
+// El mensaje y su espaciado se cargan desde el mismo archivo.
 const estiloActualizaciones = document.createElement('style');
 estiloActualizaciones.textContent = `
-dialog.em-hoja.em-actualizaciones[open] {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 16px;
-  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
-           max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
-  overflow: hidden;
-  background: transparent;
-  border-radius: 0;
-  box-shadow: none;
-  animation: none;
-}
-.em-actualizaciones .em-superficie {
-  width: 100%;
-  max-width: 420px;
-  max-height: 100%;
-  padding-bottom: 16px;
-  background: var(--em-papel);
-  border-radius: 24px;
-  box-shadow: 0 8px 36px #1618231f;
-}
-.em-actualizaciones .em-titulo { min-height: 56px; padding-block: 12px; }
-.em-actualizaciones .em-contenido { padding-block: 0; }
-.em-actualizaciones p.em-nota {
-  display: grid;
-  align-content: center;
-  min-height: 68px;
+.em-hoja.em-aviso-actualizacion .em-contenido { padding-block-start: 0; }
+.em-hoja.em-aviso-actualizacion p.em-nota {
   margin-block: 0;
-  padding-block: 10px;
+  padding-block: 20px;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .em-actualizaciones[open] .em-superficie { animation: aparecer-actualizaciones 160ms ease-out; }
-  @keyframes aparecer-actualizaciones { from { opacity: 0; } to { opacity: 1; } }
+@media (max-height: 500px) {
+  .em-hoja.em-aviso-actualizacion p.em-nota { padding-block: 16px; }
 }
 `;
 document.head.append(estiloActualizaciones);
@@ -555,7 +521,7 @@ const H = {
     if (!hay()) try { if (navigator.onLine === false) throw 0; reg ||= await tope(navigator.serviceWorker.ready, 6); await tope(reg.update(), 12); const n = reg.installing; if (n) await new Promise((s) => { n.addEventListener('statechange', () => { if (n.state !== 'installing') s(); }); setTimeout(s, 30000); }); } catch { return di(`No se ha podido comprobar si hay actualizaciones. Revisa la conexión y prueba otra vez. Tienes la versión ${VERSION}.`, cerrar); }
     if (!hay()) return di(`No hay actualizaciones. Ya tienes la última versión, la ${VERSION}.`, cerrar); di('Hay una actualización disponible. Tus parroquias y horarios se conservan.', '<button type="button" class="em-principal">Actualizar ahora</button>');
     q('[data-b] button').onclick = () => { di('Actualizando…'); navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true }); reg.waiting.postMessage({ type: 'INSTALAR' }); };
-  }, { clase: 'em-actualizaciones' }),
+  }, { clase: 'em-aviso-actualizacion' }),
 };
 document.addEventListener('click', (e) => {
   const x = e.target.closest('[data-gps],[data-origen],[data-otra],[data-lejos],[data-orden],[data-p],[data-hoja],[data-sitio]'); if (!x || x.closest('dialog')) return; const d = x.dataset;
