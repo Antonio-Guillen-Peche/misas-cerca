@@ -1791,6 +1791,7 @@ body::after{height:calc(46px + var(--relleno));background:linear-gradient(transp
 .fila .h.sin{font:620 13.5px/1.3 var(--fu);color:var(--soft);letter-spacing:0}
 .fila:active{background:var(--line2)}
 .aviso-dia{display:flex;gap:11px;margin:18px 0 0;padding:13px 15px;border-radius:18px;background:var(--tint);font:590 14.5px/1.45 var(--fu)}.aviso-dia .ico{flex:none;color:var(--app)}
+.aviso-origen + .seg { margin-block-start: 16px; }
 .tabla{width:100%;border-collapse:collapse;font:560 16px/1.4 var(--fu)}.tabla td{padding:9px 0;border-top:1px solid var(--line);vertical-align:top}.tabla tr:first-child td{border-top:0}
 .tabla td:last-child{text-align:right;font-weight:730;font-variant-numeric:tabular-nums;padding-left:14px}.tabla .no{font-weight:530;color:var(--soft)}.tabla tr.es-hoy td{color:var(--app)}
 .tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:4px 0 18px}

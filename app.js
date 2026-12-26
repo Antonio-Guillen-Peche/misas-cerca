@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.3.3', D = Datos;
+const VERSION = '1.3.4', D = Datos;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -214,7 +214,7 @@ function avisoOrigen() {
   if (solicitudGps) return '<p class="intro" role="status">Buscando tu ubicación…</p>';
   if (!navigator.geolocation) return '<p class="intro">Este navegador no facilita tu ubicación.</p>';
   const mensaje = falloGps && falloGps !== fallo ? falloGps : 'Activa la ubicación para ver las distancias desde donde estás.';
-  return `<div class="aviso-dia">${ico('cerca')}<span>${esc(mensaje)} <button type="button" data-origen style="border:0;background:none;padding:0;color:var(--app);font:inherit;font-weight:750">Usar mi ubicación</button></span></div>`;
+  return `<div class="aviso-dia aviso-origen">${ico('cerca')}<span>${esc(mensaje)} <button type="button" data-origen style="border:0;background:none;padding:0;color:var(--app);font:inherit;font-weight:750">Usar mi ubicación</button></span></div>`;
 }
 const V = {
   inicio() {
