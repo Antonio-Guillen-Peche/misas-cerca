@@ -38,6 +38,22 @@ assert.deepEqual(D.une(templos, [], { ...localidad, gps: true }, 5).map((p) => p
 assert.equal(D.enLocalidad({ v: '28013 Madrid', pais: 'es' }, { n: 'Madrid', pais: 'es' }), true);
 assert.equal(D.enLocalidad({ v: 'Madrid', pais: 'co' }, { n: 'Madrid', pais: 'es' }), false);
 
+const parada = { category: 'highway', type: 'bus_stop', addresstype: 'highway', name: 'San Francisco El Grande',
+  lat: '40.4100', lon: '-3.7140', address: { city: 'Madrid', country_code: 'es' } };
+assert.equal(D.lugarBuscado(parada), null);
+assert.equal(D.referenciaTemplo(parada), null);
+const nombreCompleto = 'San Francisco el Grande, Madrid';
+const contexto = D.separaLocalidad(nombreCompleto, [parada]);
+assert.deepEqual(contexto, { nombre: 'San Francisco el Grande', localidad: { n: 'Madrid', pais: 'es' } });
+assert.equal(D.separaLocalidad('Madrid', [parada]), null);
+const basilica = { n: 'San Francisco El Grande', id: 'madrid', v: 'Madrid', pais: 'es', la: 40.41, lo: -3.71,
+  catolica: true, todo: { 0: ['12:00'] } };
+const homonima = { ...basilica, id: 'guatemala', v: 'Antigua Guatemala', pais: 'gt', la: 14.55, lo: -90.73 };
+const noCatolica = { ...basilica, id: 'otra', n: 'Iglesia evangélica San Francisco El Grande' };
+assert.deepEqual(D.iglesiasPorNombre(nombreCompleto, [], [], [homonima, basilica, noCatolica], contexto.localidad)
+  .map(p => p.id), ['madrid']);
+assert.deepEqual(D.une([], [], { ...basilica, gps: true }, 2, [noCatolica]), []);
+
 const Ember = createRequire(import.meta.url)('../ember.js');
 const misaEmber = Ember.normaliza({
   id: 'prueba', name: 'Ermita del Cristo', timezone: 'America/Sao_Paulo', countryCode: 'BR',
