@@ -1,29 +1,34 @@
-name: Preparar Misas Cerca 1.4.0
+name: Leer horarios de la diócesis
 on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
   push:
-    branches: [misas-1.4.0-fuentes-mapa]
+    branches: [main]
     paths:
       - .github/workflows/fuentes-oficiales.yml
+      - herramientas/actualizar-fuentes.py
 permissions:
   contents: write
+concurrency:
+  group: horarios-diocesanos
+  cancel-in-progress: false
+
 jobs:
-  aplicar:
+  actualizar:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          fetch-depth: 0
-      - name: Validar y aplicar los archivos de la versión
+          python-version: '3.12'
+      - run: python -m pip install lxml==6.0.2
+      - run: python herramientas/actualizar-fuentes.py
+      - name: Publicar la lectura actual del directorio
         run: |
-          git merge-base --is-ancestor 2c45d2cf39cb83c754df649d740f0235127eb6cd HEAD
-          echo '2a495966daee2729ea461c64c189994e885b69b92b0105857953be4cbd494e04  actualizacion-1.4.0.patch' | sha256sum --check
-          git apply --reverse --check --index --include=README.md --include=app.js --include=datos.js --include=ember.js --include=index.html --include=estilo.css --include=publicar.py --include=sw.js --include=licencias.txt --include=horarios.js --include=fuentes.js --include=mapa.js actualizacion-1.4.0.patch
-          git apply --index --exclude=README.md --exclude=app.js --exclude=datos.js --exclude=ember.js --exclude=index.html --exclude=estilo.css --exclude=publicar.py --exclude=sw.js --exclude=licencias.txt --exclude=horarios.js --exclude=fuentes.js --exclude=mapa.js actualizacion-1.4.0.patch
-          node --test pruebas/datos.mjs
-          git rm actualizacion-1.4.0.patch
-          python3 publicar.py
-          git diff --exit-code
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'Preparar Misas Cerca 1.4.0 con horarios contrastados y mapa'
-          git push origin HEAD:refs/heads/misas-1.4.0-fuentes-mapa
+          git add fuentes/toledo.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Actualizar horarios desde la Archidiócesis de Toledo"
+          git push
