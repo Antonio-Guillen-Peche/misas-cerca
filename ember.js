@@ -84,6 +84,11 @@ const Ember = (() => {
     return dias;
   }
 
+  function diaCivil(ahora, zona) {
+    const p = partes(ahora, zona);
+    return new Date(Date.UTC(p.year, p.month - 1, p.day));
+  }
+
   function instante(dia, hora, zona) {
     const [h, min] = hora.split(':').map(Number);
     const civil = dia.getTime() + (h * 60 + min) * 6e4;
@@ -108,6 +113,6 @@ const Ember = (() => {
     return null;
   }
 
-  return { urlCerca, urlNombre, normaliza, proxima, calendario };
+  return { urlCerca, urlNombre, normaliza, proxima, calendario, diaCivil, instante };
 })();
 if (typeof module !== 'undefined') module.exports = Ember;

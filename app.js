@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.3.12', D = Datos;
+const VERSION = '1.4.0', D = Datos, Hor = Horarios;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -14,21 +14,29 @@ const ico = (n, lleno) => `<svg viewBox="0 0 24 24" aria-hidden="true" class="ic
 const SIMBOLO = '<svg class="simbolo" viewBox="-62 -50 124 100" aria-hidden="true"><path d="M-36 42V8L0-16 36 8V42ZM-9 42V26a9 9 0 0 1 18 0V42" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M0-46V-22M-9-37H9" fill="none" stroke="var(--gold)" stroke-width="8" stroke-linecap="round"/></svg>';
 let aj = { fondo: 'auto', desenfoque: true, mapas: 'auto', orden: 'distancia', ...lee('ajustes', {}) };
 const ultima = lee('busqueda', null);
-let fijas = [], lugar = ultima?.lugar || lee('lugar', null), crudas = ultima?.mapa || lee('mapa', []), externas = ultima?.ember || [];
+let lugar = ultima?.lugar || lee('lugar', null), crudas = ultima?.mapa || [], externas = ultima?.ember || [];
+let oficiales = ultima?.oficiales || [];
 let radio = ultima?.radio || lee('radio', 0), estado = '', fallo = '', turno = 0;
 let ubicacion = null, solicitudGps = null, falloGps = '', muestraAvisoGps = false;
 const origen = () => ubicacion && Date.now() - ubicacion.leida <= 300000 ? ubicacion : null;
 const MISAL = '../MisalRomano/react/v2/'; // mismo servidor: se abre dentro de esta app
-let guardadas = lee('guardadas', []), mios = lee('mios', {});
+function sinHorarioAnterior(p) {
+  if (!p.fija && (!p.of || p.clase)) return p;
+  // El marcador es del usuario. Los horarios de la antigua edición se consultan de nuevo.
+  const { fija, todo, inv, ver, tv, ps, variantes, horario, crudo, of, c, u, fu, nota, alternativas, fuentesHorario, ...ficha } = p;
+  return ficha;
+}
+let guardadas = lee('guardadas', []).map(sinHorarioAnterior), mios = lee('mios', {});
+guarda('guardadas', guardadas);
 
 /* ---------- textos ---------- */
 const dist = (k) => k < 0.95 ? `${Math.max(50, Math.round(k * 20) * 50)} m` : `${k.toFixed(k < 10 ? 1 : 0).replace('.', ',')} km`;
 const cuando = (x) => x.i === 0 ? 'Hoy' : x.i === 1 ? 'Mañana' : D.DIAS[x.dia ?? x.t.getDay()];
 const fecha = (s) => { const [a, m, d] = String(s).split('-'); return d ? `${+d}/${+m}/${a}` : s; };
 const llega = (k) => { const v = D.viaje(k); return `unos ${v.min} min ${v.pie ? 'andando' : 'en coche'}`; };
-const nTel = (p) => { const n = p.tel.replace(/[^\d+]/g, ''); return (p.pais === 'es' || p.fija) && /^[6789]\d{8}$/.test(n) ? '+34' + n : n; };
+const nTel = (p) => { const n = p.tel.replace(/[^\d+]/g, ''); return p.pais === 'es' && /^[6789]\d{8}$/.test(n) ? '+34' + n : n; };
 function rutaA(p) {
-  const destino = p.fija && p.d ? p.d : `${p.la},${p.lo}`;
+  const destino = `${p.la},${p.lo}`;
   const punto = origen(), salida = punto && `${punto.la},${punto.lo}`;
   const apple = aj.mapas === 'apple' || (aj.mapas === 'auto' && /iPhone|iPad|Macintosh/.test(navigator.userAgent));
   const parametros = new URLSearchParams(apple ? { daddr: destino } : { api: 1, destination: destino });
@@ -49,17 +57,17 @@ function con(p) {
   if (id) { const m = mios[id]; if (m.t) q.mio = m.t; if (m.tel) q.tel = m.tel; q.cm = m.c; q.miId = id; }
   return q;
 }
-const catalogo = () => fijas.map((p) => ({ ...p, fija: 1, pais: p.pais || 'es' }));
 const consultasDeFicha = new Map();
 const fichasRecientes = () => Array.from(consultasDeFicha.values())
   .filter(({ fecha }) => Date.now() - fecha < 10 * 60e3).map(({ templo }) => templo);
-const templosEnZona = () => lugar ? D.une(crudas, catalogo(), lugar, radio || 5, [...externas, ...fichasRecientes()]) : [];
+const templosEnZona = () => lugar ? D.une(crudas, lugar, radio || 5, [...externas, ...oficiales, ...fichasRecientes()]) : [];
 function conHorarioVisible(p, ahora = new Date(), punto = origen()) {
   const q = con(p);
   q.k = distanciaDesdeMi(q, punto);
-  q.x = D.proxima(q, ahora);
-  q.y = estimaViaje(q) ? D.proxima(q, ahora, D.viaje(q.k).min) : q.x;
-  q.discrepan = D.discrepancias(q, ahora, q.x).length > 0;
+  q.calendario = Hor.analiza(q, ahora);
+  q.x = Hor.proxima(q.calendario, ahora);
+  q.y = estimaViaje(q) ? Hor.proxima(q.calendario, ahora, D.viaje(q.k).min) : q.x;
+  q.discrepan = q.x?.estado === 'discrepa' || q.calendario.dias[0]?.estado === 'discrepa';
   return q;
 }
 function lista() {
@@ -69,7 +77,7 @@ function lista() {
 }
 function fichasGuardadas(resultados = lista()) {
   return guardadas.flatMap((g) => {
-    const actual = resultados.find((p) => tieneId(p, g.id)) || fijas.find((p) => p.id === g.id);
+    const actual = resultados.find((p) => tieneId(p, g.id)) || fichasRecientes().find((p) => tieneId(p, g.id));
     if (!actual && !g.catolica) return [];
     return [con({ ...g, ...actual, id: g.id, catolica: true })];
   });
@@ -105,7 +113,7 @@ async function carga(l, r0) {
   const mismo = lugar && (l.gps ? lugar.gps && D.km(lugar, l) < 2 : !lugar.gps && l.clave && l.clave === lugar.clave);
   lugar = l;
   muestraAvisoGps = false;
-  if (!mismo) { crudas = []; externas = []; }
+  if (!mismo) { crudas = []; externas = []; oficiales = []; }
   estado = 'busca'; fallo = ''; radio = l.gps ? r0 || 5 : l.alcance || 12;
   const actualizaVista = () => { if (ruta() === 'inicio' && !$('dialog[open]')) pinta(); };
   actualizaVista();
@@ -131,9 +139,14 @@ async function carga(l, r0) {
     if (resultados.length >= 6 && resultados.some((p) => p.y?.i <= 1)) break;
     radio = alcance === 5 ? 12 : 25;
   }
+  const cerca = p => D.km(p, l) <= radio + 0.3 && D.enLocalidad(p, l);
+  const candidatos = [...D.une(crudas, l, radio, externas), ...crudas.map(D.deOsm).filter(p => p && !p.catolica && cerca(p))];
+  const { templos: cotejadas, incompleta } = await Fuentes.coteja(candidatos.sort((a, b) => D.km(a, l) - D.km(b, l)));
+  if (n !== turno) return;
+  oficiales = cotejadas;
   if (navigator.onLine === false) fallo = 'Estás sin conexión. Se muestran los datos disponibles en el dispositivo.';
-  else if (fuentes.some(f => f.error)) fallo = 'La búsqueda está incompleta. Se muestran los resultados disponibles.';
-  guarda('busqueda', { lugar, mapa: crudas, ember: externas, radio });
+  else if (incompleta || fuentes.some(f => f.error)) fallo = 'La búsqueda está incompleta. Se muestran los resultados disponibles.';
+  guarda('busqueda', { lugar, mapa: crudas, ember: externas, oficiales, radio });
   estado = ''; actualizaVista();
 }
 /* ---------- ubicación de partida ---------- */
@@ -235,10 +248,10 @@ function compruebaHorario(p) {
       iglesias(p, alcance, 7),
       horariosEmber(Ember.urlCerca(p, alcance), 7),
     ]);
-    return {
-      templos: D.une(mapa.value || [], catalogo(), { ...p, gps: true }, alcance, horarios.value || []),
-      incompleta: mapa.status === 'rejected' || horarios.status === 'rejected',
-    };
+    const alrededor = D.une(mapa.value || [], { ...p, gps: true }, alcance, horarios.value || []);
+    const templo = D.completaTemplo(p, alrededor);
+    const cotejo = await Fuentes.coteja([templo], 1);
+    return { templos: cotejo.templos, incompleta: cotejo.incompleta || mapa.status === 'rejected' || horarios.status === 'rejected' };
   });
 }
 
@@ -290,6 +303,7 @@ function muestraConsulta() {
   mensaje.textContent = consulta.mensaje;
   mensaje.hidden = !consulta.mensaje;
   misa.parentElement.hidden = !consulta.iglesias.length;
+  $('#mapa-busqueda').parentElement.hidden = !consulta.iglesias.length;
   sitios.parentElement.hidden = !consulta.lugares.length;
   misa.innerHTML = resultadosDeConsulta().map(p => {
     const sitio = [...new Set([p.d || p.v, p.region, p.pais?.toUpperCase()])].filter(Boolean).join(' · ');
@@ -307,7 +321,7 @@ async function buscaTexto(q) {
   const n = ++turnoConsulta, clave = D.llano(q).replace(/\s+/g, ' ');
   const conocidas = () => [...templosEnZona(), ...fichasRecientes(), ...guardadas];
   const buscaDirectorio = (nombre) => buscaConCache(`horarios:${D.llano(nombre)}`, () => horariosEmber(Ember.urlNombre(nombre), 7));
-  const locales = D.iglesiasPorNombre(q, [], catalogo(), conocidas());
+  const locales = D.iglesiasPorNombre(q, [], conocidas());
   consulta = { ...SIN_CONSULTA, texto: q, pendiente: true, mensaje: 'Buscando…', iglesias: locales.slice(0, 12) };
   muestraConsulta();
   actualizaOrigen();
@@ -318,20 +332,26 @@ async function buscaTexto(q) {
   if (n !== turnoConsulta) return;
   const { lugares: sitios = [], templos = [], separacion, incompleta } = mapa.value || {};
   const lugares = ordenaLugares(sitios, q);
-  const resolver = (registros) => D.iglesiasPorNombre(separacion?.nombre || q, templos, catalogo(),
+  const resolver = (registros) => D.iglesiasPorNombre(separacion?.nombre || q, templos,
     [...conocidas(), ...registros], separacion?.localidad).slice(0, 12);
   const horariosIniciales = horarios.value || [];
-  let iglesias = resolver(horariosIniciales), directorioIncompleto = horarios.status === 'rejected';
+  let encontrados = horariosIniciales;
+  let iglesias = resolver(encontrados), directorioIncompleto = horarios.status === 'rejected';
   if (separacion && !iglesias.some(D.conHorario)) {
     try {
       const adicionales = await buscaDirectorio(separacion.nombre);
       if (n !== turnoConsulta) return;
-      iglesias = resolver([...horariosIniciales, ...adicionales]);
+      encontrados = [...horariosIniciales, ...adicionales];
+      iglesias = resolver(encontrados);
       directorioIncompleto = false;
     } catch { directorioIncompleto = true; }
   }
   if (n !== turnoConsulta) return;
-  const fallo = incompleta || mapa.status === 'rejected' || directorioIncompleto;
+  const sinDenominacion = templos.map(D.deOsm).filter(p => p && !p.catolica && (!separacion?.localidad || D.enLocalidad(p, separacion.localidad)));
+  const cotejo = await Fuentes.coteja([...iglesias, ...sinDenominacion]);
+  if (n !== turnoConsulta) return;
+  iglesias = resolver([...encontrados, ...cotejo.templos]);
+  const fallo = incompleta || cotejo.incompleta || mapa.status === 'rejected' || directorioIncompleto;
   const mensaje = iglesias.length || lugares.length
     ? (fallo ? 'Resultados disponibles. La búsqueda en línea está incompleta.' : '')
     : fallo ? 'No se ha podido completar la búsqueda. Inténtalo de nuevo.' : 'No hay coincidencias. Si buscas una iglesia, prueba a añadir la localidad.';
@@ -343,8 +363,10 @@ async function buscaTexto(q) {
 let vista = '';
 const PEST = [['inicio', 'cerca', 'Cerca'], ['buscar', 'buscar', 'Buscar'], ['guardadas', 'marca', 'Guardadas'], ['ajustes', 'rueda', 'Ajustes']], TITULO = { buscar: 'Buscar', guardadas: 'Guardadas', ajustes: 'Ajustes' };
 const ruta = () => { const h = location.hash.slice(1); return TITULO[h] || h === 'misal' ? h : 'inicio'; }, ve = (v) => { if (ruta() !== v) location.hash = v === 'inicio' ? '' : v; else pinta(); };
-const lado = (p) => p.x ? `<span class="h">${p.x.h}<small>${cuando(p.x)}</small></span>` : D.conHorario(p) ? '<span class="h sin">Horario<br>parcial</span>' : `<span class="h sin">Sin horario${p.tel ? '<br>Hay teléfono' : ''}</span>`;
-const fila = (p) => `<button class="fila" data-p="${esc(p.id)}"><span class="t">${esc(p.n)}<small>${[p.k != null && dist(p.k), p.v, p.discrepan ? 'Horario por confirmar' : p.x?.hueco && 'faltan días'].filter(Boolean).map(esc).join(' · ')}</small></span>${lado(p)}</button>`;
+const lado = (p) => p.x ? `<span class="h">${p.x.h}<small>${cuando(p.x)}</small></span>` : `${p.discrepan ? '<span class="h sin">Por<br>confirmar</span>' : `<span class="h sin">Sin horario${p.tel ? '<br>Hay teléfono' : ''}</span>`}`;
+const indicacion = (p) => p.discrepan ? 'Horario por confirmar' : p.x?.estado === 'orientativo' ? 'Horario orientativo' : p.x?.hueco ? 'Horarios parciales' : '';
+const fila = (p) => `<button class="fila" data-p="${esc(p.id)}"><span class="t">${esc(p.n)}<small>${[p.k != null && dist(p.k), p.v, indicacion(p)].filter(Boolean).map(esc).join(' · ')}</small></span>${lado(p)}</button>`;
+const botonMapa = (id = '') => `<button type="button" class="boton-mapa" ${id ? `id="${id}"` : ''} data-mapa-iglesias>${ico('mapa')}Ver en el mapa</button>`;
 const avisoDia = (esEspana) => { const e = esEspana && D.especial(new Date()); return e ? `<div class="aviso-dia">${ico('aviso')}<span>Hoy es ${esc(e)}. Las parroquias suelen cambiar el horario: confírmalo antes de ir.</span></div>` : ''; };
 function avisoOrigen() {
   if (origen() || !muestraAvisoGps) return '';
@@ -362,24 +384,27 @@ const V = {
     const orden = conOrigen ? aj.orden : 'hora';
     if (estado === 'sitio' || (estado && !L.length)) return `<div class="vacio" role="status"><div class="gira"></div><p>${estado === 'sitio' ? 'Buscando dónde estás…' : 'Buscando iglesias…'}</p></div>`;
     // Primero, la misa a la que da tiempo a llegar; entre las de la misma media hora, la más cercana.
-    const C = L.filter((p) => p.y).sort((a, b) => Math.floor(a.y.t / 18e5) - Math.floor(b.y.t / 18e5) || Number(a.discrepan) - Number(b.discrepan) || Number(!!(b.of || b.mio)) - Number(!!(a.of || a.mio)) || porDistancia(a, b)), m = C[0];
-    const avisoHorario = m?.discrepan ? 'Los horarios publicados difieren.' : m && !m.of && !m.mio ? 'Horario orientativo.' : '';
+    const calidad = { personal: 0, publicado: 0, orientativo: 1, discrepa: 2 };
+    const C = L.filter((p) => p.y).sort((a, b) => calidad[a.y.estado] - calidad[b.y.estado] || a.y.t - b.y.t || porDistancia(a, b)), m = C[0];
+    const avisoHorario = m?.y.estado === 'discrepa' ? 'Hay horarios distintos para ese día.' : m?.y.estado === 'orientativo' ? 'Consulta el horario con la parroquia.' : '';
+    const rotulo = estado ? 'Comprobando horarios' : m?.y.estado === 'discrepa' ? 'Horario por confirmar' : m?.y.estado === 'orientativo' ? 'Horario orientativo' : m?.y.hueco ? 'Próximo horario disponible' : 'Próxima misa';
     const recorrido = m?.k == null ? '' : `<p>A ${dist(m.k)} de ti${estimaViaje(m) ? ', ' + llega(m.k) : ''}.</p>`;
-    const cab = m ? `<section class="lectura-portada"><div class="rotulo-lectura">${m.discrepan ? 'Horario por confirmar' : 'Próxima misa'} ${esc(donde)}</div><div class="titulo-lectura"><h1>${cuando(m.y)}, ${m.y.h}</h1></div><div class="referencia-lectura">${esc([m.n, m.v].filter(Boolean).join(' · '))}</div>${recorrido}${avisoHorario ? `<p>${avisoHorario}</p>` : ''}
+    const cab = m ? `<section class="lectura-portada"><div class="rotulo-lectura">${rotulo} ${esc(donde)}</div><div class="titulo-lectura"><h1>${cuando(m.y)}, ${m.y.h}</h1></div><div class="referencia-lectura">${esc([m.n, m.v].filter(Boolean).join(' · '))}</div>${recorrido}${avisoHorario ? `<p>${avisoHorario}</p>` : ''}
       <div class="continuar"><a href="${esc(rutaA(m))}" target="_blank" rel="noopener">${ico('ruta')}Cómo llegar${ico('flecha')}</a>${m.tel ? `<a class="icono-solo" href="tel:${esc(nTel(m))}" aria-label="Llamar a la parroquia">${ico('tel')}</a>` : ''}<button data-p="${esc(m.id)}" aria-label="Ver el horario completo">${ico('info')}</button></div></section>`
       : `<section class="lectura-portada"><div class="rotulo-lectura">Iglesias ${esc(donde)}</div><div class="titulo-lectura"><h1>${L.length ? 'Sin horario disponible' : 'Sin iglesias católicas encontradas'}</h1></div><p>${L.length ? 'Abre una iglesia para consultar su web o llamar.' : lugar.gps ? 'Prueba a buscar más lejos o por localidad.' : 'Prueba a buscar otra localidad.'}</p></section>`;
-    return cab + avisoDia(lugar.pais === 'es' || L.some((p) => p.pais === 'es')) + (fallo ? `<div class="aviso-dia">${ico('aviso')}<span>${esc(fallo)} <button data-otra style="border:0;background:none;padding:0;color:var(--app);font:inherit;font-weight:750">Reintentar</button></span></div>` : '') + `<div class="titulo-explorar"><h2>${L.length} ${L.length === 1 ? 'iglesia católica' : 'iglesias católicas'} ${lugar.gps && conOrigen ? `a ${radio || 5} km` : esc(donde)}</h2><button data-gps style="border:0;background:none;color:var(--app);font:700 14px/1.3 var(--fu);min-height:44px" ${estado ? 'disabled' : ''}>${estado ? 'Buscando…' : 'Actualizar'}</button></div>
+    return cab + avisoDia(lugar.pais === 'es' || L.some((p) => p.pais === 'es')) + (fallo ? `<div class="aviso-dia">${ico('aviso')}<span>${esc(fallo)} <button data-otra style="border:0;background:none;padding:0;color:var(--app);font:inherit;font-weight:750">Reintentar</button></span></div>` : '') + `<div class="titulo-explorar"><h2>${L.length} ${L.length === 1 ? 'iglesia católica' : 'iglesias católicas'} ${lugar.gps && conOrigen ? `a ${radio || 5} km` : esc(donde)}</h2><div class="acciones-iglesias">${L.length ? botonMapa() : ''}<button data-gps style="border:0;background:none;color:var(--app);font:700 14px/1.3 var(--fu);min-height:44px" ${estado ? 'disabled' : ''}>${estado ? 'Buscando…' : 'Actualizar'}</button></div></div>
       ${L.length ? avisoOrigen() : ''}
       <div class="seg" role="group" aria-label="Ordenar">${[['distancia', 'Por distancia'], ['hora', 'Por hora']].map(([k, t]) => `<button data-orden="${k}" class="${orden === k ? 'on' : ''}" aria-pressed="${orden === k}" ${k === 'distancia' && !conOrigen && solicitudGps ? 'disabled' : ''}>${t}</button>`).join('')}</div>
       ${L.length ? `<div class="list" style="overflow:hidden;margin-top:12px">${(orden === 'hora' ? [...L].sort(porHora) : L).map(fila).join('')}</div>` : ''}${lugar.gps && (radio || 5) < 50 ? `<button class="negro" data-lejos ${estado ? 'disabled' : ''}>${ico('buscar')}Buscar más lejos</button>` : ''}`;
   },
   buscar: () => `<form class="sbox" role="search">${ico('buscar')}<input id="q" type="search" value="${esc(consulta.texto)}" placeholder="Iglesia o localidad" aria-label="Nombre de iglesia, localidad o dirección" autocomplete="off" enterkeyhint="search" maxlength="160"><button type="submit" id="q-buscar">Buscar</button></form>
     <p class="intro" id="qn" role="status" hidden></p>
+    <div class="busqueda-mapa" hidden>${botonMapa('mapa-busqueda')}</div>
     <section class="busqueda-grupo" aria-labelledby="iq-titulo" hidden><h2 class="lh" id="iq-titulo">Iglesias católicas</h2><div class="list" id="iq"></div></section>
     <section class="busqueda-grupo" aria-labelledby="lq-titulo" hidden><h2 class="lh" id="lq-titulo">Localidades y direcciones</h2><div class="list" id="lq"></div></section>
     <button class="negro" data-gps>${ico('cerca')}Cerca de mí</button>`,
   guardadas() {
-    const ahora = new Date(), punto = origen(), L = fichasGuardadas().map((p) => ({ ...p, k: distanciaDesdeMi(p, punto), x: D.proxima(p, ahora) }));
+    const ahora = new Date(), punto = origen(), L = fichasGuardadas().map((p) => conHorarioVisible(p, ahora, punto));
     if (L.length) {
       const aviso = avisoOrigen();
       const activar = !punto && !aviso && navigator.geolocation ? '<button type="button" class="negro" data-origen>Usar mi ubicación</button>' : '';
@@ -442,6 +467,17 @@ function hoja(titulo, html, monta, { deslizable = false, clase = '' } = {}) {
   d.showModal(); d.querySelector('h2').focus({ preventScroll: true }); raiz.style.overflow = 'hidden';
   if (deslizable) arrastrarFicha(d);
   monta?.(d, (s) => d.querySelector(s)); return d;
+}
+
+function abreMapa() {
+  const iglesias = (ruta() === 'buscar' ? resultadosDeConsulta() : lista()).filter(p => p.catolica && Number.isFinite(p.la) && Number.isFinite(p.lo));
+  if (!iglesias.length) return;
+  hoja('Mapa de iglesias', '<div data-lienzo class="mapa-canvas" aria-label="Mapa de las iglesias encontradas"></div><p data-mapa-estado class="mapa-estado em-nota" role="status"></p>', (d, q) => {
+    MapaIglesias.monta(d, q('[data-lienzo]'), q('[data-mapa-estado]'), iglesias, origen(), id => {
+      d.close();
+      abreP(id);
+    });
+  }, { clase: 'mapa-iglesias' });
 }
 function arrastrarFicha(dialogo) {
   const superficie = dialogo.querySelector('.em-superficie');
@@ -598,64 +634,57 @@ function arrastrarFicha(dialogo) {
   etiquetar();
   if (movil() && !reducir.matches) asentar('media', preparar() + 38);
 }
-function horarioSemanal(t, destacado, personal = false) {
-  if (!t) return '';
-  const filas = [], dias = [1, 2, 3, 4, 5, 6, 0];
-  const nombre = (i) => i === 0 ? (personal ? 'Domingos y festivos' : 'Domingos') : i === 'f' ? 'Festivos' : i === 'v' ? 'Vísperas de festivo' : D.DIAS[i];
-  for (const i of [...dias, ...['f', 'v'].filter((dia) => t[dia])]) {
-    const texto = t[i] ? t[i].join(' · ') || 'Sin misa' : 'No consta', anterior = filas.at(-1);
-    if (anterior?.texto === texto && i > 0 && i < 7) anterior.ultimo = i;
-    else filas.push({ primero: i, ultimo: i, texto, sinHoras: !t[i]?.length });
-  }
-  return `<table class="tabla">${filas.map(({ primero, ultimo, texto, sinHoras }) => {
-    const activo = primero === destacado || (Number.isInteger(primero) && destacado >= primero && destacado <= ultimo);
-    const titulo = primero === ultimo ? nombre(primero) : `${nombre(primero)} ${ultimo - primero === 1 ? 'y' : 'a'} ${nombre(ultimo).toLowerCase()}`;
-    return `<tr${activo ? ' class="es-hoy"' : ''}><td>${titulo}</td><td${sinHoras ? ' class="no"' : ''}>${esc(texto)}</td></tr>`;
-  }).join('')}</table>`;
-}
-
 function filasHorario(p) {
-  const hoy = new Date();
-  if (p.horario && !p.mio) {
-    const dias = Ember.calendario(p.horario, hoy).slice(0, 7);
-    return `<table class="tabla">${dias.map(({ dia, horas }, i) => `<tr${i === 0 ? ' class="es-hoy"' : ''}><td>${D.DIAS[dia.getUTCDay()]} ${dia.getUTCDate()}/${dia.getUTCMonth() + 1}</td><td${horas.length ? '' : ' class="no"'}>${horas.length ? esc(horas.join(' · ')) : 'Sin horario publicado'}</td></tr>`).join('')}</table>`;
-  }
-  if (!p.mio && p.inv && p.ver && !p.tv) return `<h4>Invierno</h4>${horarioSemanal(p.inv)}<h4>Verano</h4>${horarioSemanal(p.ver)}`;
-  const festivo = (p.pais === 'es' || p.fija) && D.precepto(hoy);
-  return horarioSemanal(D.tabla(p, hoy), festivo ? (p.mio ? 0 : 'f') : hoy.getDay(), !!p.mio);
+  const dias = p.calendario?.dias?.slice(0, 7) || [];
+  if (!dias.some(d => d.horas || d.estado === 'discrepa')) return '';
+  return `<table class="tabla"><tbody>${dias.map(({ dia, horas, estado }, i) => {
+    const hora = horas?.length ? horas.join(' · ') : horas ? 'Sin misa publicada para este día' : 'No consta';
+    return `<tr${i === 0 ? ' class="es-hoy"' : ''}><th scope="row">${D.DIAS[dia.getUTCDay()]} ${dia.getUTCDate()}/${dia.getUTCMonth() + 1}</th><td${horas?.length ? '' : ' class="no"'}>${estado === 'discrepa' ? `${horas?.length ? esc(hora) + ' · ' : ''}Por confirmar` : esc(hora)}${estado === 'orientativo' && horas?.length ? '<small>Orientativo</small>' : ''}</td></tr>`;
+  }).join('')}</tbody></table>`;
 }
 const esEnlaceEmber = (u) => /^https?:\/\/(?:ember\.dpgu\.me|ember-mass-times\.dpgu\.workers\.dev)(?:[/:?#]|$)/i.test(u || '');
-const enlaceFuente = ({ fu, u }) => fu === 'Ember' || !u || esEnlaceEmber(u) ? esc(fu) : `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(fu)}</a>`;
-
+const enlaceFuente = ({ fu, u }) => fu === 'Ember' || !/^https:\/\//i.test(u || '') || esEnlaceEmber(u) ? esc(fu) : `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(fu)}</a>`;
+const fechaLectura = (f) => new Date(f).toLocaleDateString('es-ES');
+function horariosConsultados(p) {
+  if (p.mio) return `<p class="em-nota">Horario apuntado por ti el ${esc(fecha(p.cm))}.</p>`;
+  const d = p.calendario?.dias?.find(x => x.estado === 'discrepa') ||
+    p.x || p.calendario?.dias?.find(x => x.otras?.length);
+  if (!d?.otras?.length) return '';
+  const c = d.dia instanceof Date ? d.dia : p.calendario.dias[d.i].dia;
+  const alternativas = d.otras;
+  return `<section class="horarios-consultados"><h4>Horarios consultados para el ${c.getUTCDate()}/${c.getUTCMonth() + 1}</h4>
+    <ul>${alternativas.map(({ fuente, horas, edad, parcial }) => `<li>${enlaceFuente(fuente)} · ${esc(horas.length ? horas.join(' · ') : 'Indica que no hay misa')}${parcial ? ' · horario parcial' : ''}${edad > 365 ? ' · publicación antigua' : ''}${fuente.c ? `<small>Fecha indicada por la fuente ${esc(fecha(fuente.c))}</small>` : ''}${fuente.consultada ? `<small>Consultado el ${esc(fechaLectura(fuente.consultada))}</small>` : ''}</li>`).join('')}</ul></section>`;
+}
 function horarioFicha(p, tb, pendiente = false, incompleta = false) {
-  const hoy = new Date(), est = p.tv && (p.inv || p.ver) ? (D.verano(p, hoy) ? 'verano' : 'invierno') : '';
-  const fuente = p.mio ? `<p class="em-nota">Horario apuntado por ti el ${esc(fecha(p.cm))}.</p>` : tb || p.crudo ? `<p class="em-nota">${enlaceFuente(p)}${p.of ? '' : ' · horario orientativo'}${p.c ? ` · ${p.of ? 'Fuente consultada' : 'Fecha indicada por la fuente'} el ${esc(fecha(p.c))}` : ''}.</p>${p.nota ? `<p class="em-nota">${esc(p.nota)}</p>` : ''}` : '';
-  const cita = p.x || D.proxima(p, hoy);
-  const alternativas = D.discrepancias(p, hoy, cita);
-  const proxima = cita ? `<p class="em-nota"><b>${alternativas.length ? 'Próximo horario por confirmar' : 'Próximo horario publicado'}</b><br>${cuando(cita)}, ${esc(cita.h)}</p>` : '';
-  const contraste = alternativas.length ? `<p class="em-nota"><b>Horario por confirmar.</b> ${alternativas.map(enlaceFuente).join(' y ')} ${alternativas.length === 1 ? 'publica' : 'publican'} horas distintas para ese día.</p>` : '';
-  const sin = tb ? '' : pendiente ? '<p class="em-nota">Consultando horarios de esta iglesia…</p>' : `<p class="em-nota">${est && D.conHorario(p) ? `No consta el horario de ${est}.` : p.crudo ? `El mapa lo publica así. «${esc(p.crudo)}»` : incompleta ? 'Algunas fuentes no han respondido. No se ha podido confirmar el horario.' : 'No hay horario disponible en las fuentes consultadas.'} ${p.tel ? 'Consulta el horario con la parroquia.' : ''}</p>`;
-  return {
-    titulo: `Misas${est && !p.mio ? ` · horario de ${est}` : ''}`,
-    contenido: `${proxima}${contraste}${tb}${sin}${(p.pais === 'es' || p.fija) && D.especial(hoy) ? `<p class="em-nota"><b>Hoy es ${esc(D.especial(hoy))}: el horario puede ser distinto.</b></p>` : ''}${fuente}`,
-  };
+  const cita = p.x;
+  const hoy = p.calendario?.dias?.[0];
+  const diverge = hoy?.estado === 'discrepa' || cita?.estado === 'discrepa';
+  const rotulo = cita?.estado === 'orientativo' ? 'Horario orientativo' : cita?.hueco ? 'Próximo horario disponible' : 'Próximo horario publicado';
+  const proxima = cita && (cita.estado !== 'discrepa' || !diverge)
+    ? `<p class="em-nota"><b>${rotulo}</b><br>${cuando(cita)}, ${esc(cita.h)}</p>` : '';
+  const contraste = diverge ? '<p class="em-nota"><b>Horario por confirmar.</b> Las fuentes publican horas distintas para el mismo día.</p>' : '';
+  const sin = tb ? '' : !pendiente ? `<p class="em-nota">No hay un horario verificable en las fuentes disponibles. ${p.tel ? 'Puedes llamar a la parroquia.' : ''}</p>` : '';
+  const estadoFuentes = pendiente ? '<p class="em-nota">Consultando horarios de esta iglesia…</p>' :
+    incompleta ? '<p class="em-nota">Algunas fuentes no han respondido.</p>' : '';
+  return { titulo: 'Misas', contenido: `${proxima}${contraste}${tb}${sin}${estadoFuentes}${horariosConsultados(p)}` };
 }
 
 function abreP(id) {
   let p = buscaP(id); if (!p) return;
+  p = conHorarioVisible(p);
   const tb = filasHorario(p), es = guardadas.some((g) => tieneId(p, g.id));
   const resultado = p;
-  const pendiente = !tb && navigator.onLine !== false;
+  const pendiente = !p.mio && navigator.onLine !== false && !consultasDeFicha.has(p.id);
   const horario = horarioFicha(p, tb, pendiente);
   hoja(p.n, `<p class="dir"><span data-dir>${esc(p.d || (p.v ? p.v : 'Buscando la dirección…'))}</span>${p.tel ? `<small>Teléfono ${esc(p.tel)}</small>` : '<small>Teléfono: no consta</small>'}${p.k != null ? `<small>A ${dist(p.k)} de ti</small>` : ''}${p.sin ? '<small>El mapa no indica si es católica.</small>' : ''}</p>
     <div class="tres"><a data-ruta href="${esc(rutaA(p))}" target="_blank" rel="noopener">${emi('ruta')}Cómo llegar</a>${p.tel ? `<a href="tel:${esc(nTel(p))}">${emi('tel')}Llamar</a>` : `<a href="${esc(enMapa(p))}" target="_blank" rel="noopener">${emi('tel')}Buscar teléfono</a>`}<button type="button" data-guarda aria-pressed="${es}">${emi('marca')}<span>${es ? 'Guardada' : 'Guardar'}</span></button></div>
     <h3 data-titulo-horario>${horario.titulo}</h3><div data-horario-ficha aria-live="polite">${horario.contenido}</div>
     <a class="em-enlace" href="${esc(enRed(p))}" target="_blank" rel="noopener">Buscar el horario en internet${emi('der')}</a>${p.web && !esEnlaceEmber(p.web) ? `<a class="em-enlace" href="${esc(p.web)}" target="_blank" rel="noopener">Web de la parroquia${emi('der')}</a>` : ''}<button type="button" class="em-enlace" data-edita>${tb ? 'Corregir el horario' : 'Apuntar el horario'}${emi('lapiz')}</button>`, async (d, q) => {
-    q('[data-guarda]').onclick = (e) => { const b = e.currentTarget, i = guardadas.findIndex((g) => tieneId(p, g.id)); if (i >= 0) guardadas.splice(i, 1); else { const { k, x, y, mio, cm, miId, ...g } = p; guardadas.push(g); } guarda('guardadas', guardadas); b.setAttribute('aria-pressed', i < 0); b.lastChild.textContent = i < 0 ? 'Guardada' : 'Guardar'; if (vista === 'guardadas') pinta(); };
+    q('[data-guarda]').onclick = (e) => { const b = e.currentTarget, i = guardadas.findIndex((g) => tieneId(p, g.id)); if (i >= 0) guardadas.splice(i, 1); else { const { k, x, y, calendario, discrepan, mio, cm, miId, ...g } = p; guardadas.push(g); } guarda('guardadas', guardadas); b.setAttribute('aria-pressed', i < 0); b.lastChild.textContent = i < 0 ? 'Guardada' : 'Guardar'; if (vista === 'guardadas') pinta(); };
     q('[data-edita]').onclick = () => edita(p);
     q('[data-ruta]').onclick = (e) => { e.currentTarget.href = rutaA(p); };
     if (pendiente) compruebaHorario(resultado).then(({ templos, incompleta }) => {
-      const actual = D.completaTemplo(D.completaTemplo(resultado, templos), templosEnZona());
+      const actual = D.completaTemplo(resultado, templos);
       if (D.conHorario(actual)) {
         if (consultasDeFicha.size >= 24) consultasDeFicha.delete(consultasDeFicha.keys().next().value);
         consultasDeFicha.set(resultado.id, { templo: actual, fecha: Date.now() });
@@ -673,8 +702,8 @@ function abreP(id) {
   }, { deslizable: true });
 }
 function edita(p) {
-  const ahora = new Date(), id = p.miId || p.id, orden = [1, 2, 3, 4, 5, 6, 0];
-  const t = p.mio || D.tabla(p, ahora) || (p.horario ? Object.fromEntries(Ember.calendario(p.horario, ahora).slice(0, 7).map(({ dia, horas }) => [dia.getUTCDay(), horas])) : {});
+  const id = p.miId || p.id, orden = [1, 2, 3, 4, 5, 6, 0];
+  const t = p.mio || Object.fromEntries((p.calendario?.dias || []).slice(0, 7).filter(d => d.estado === 'publicado').map(({ dia, horas }) => [dia.getUTCDay(), horas]));
   hoja('Horario de misas', `<p class="em-nota" style="margin-top:0">${esc(p.n)}. Escribe las horas separadas por comas, por ejemplo 10:30, 19:30. Deja vacío el día sin misa.</p>${orden.map((i) => `<label class="campo"><span>${i ? D.DIAS[i] : 'Domingo y festivos'}</span><input data-dia="${i}" value="${esc((t[i] || []).join(', '))}" autocomplete="off" placeholder="Sin misa"></label>`).join('')}<button type="button" class="em-enlace" data-copia>Repetir el lunes hasta el viernes</button><label class="campo"><span>Teléfono</span><input data-tel type="tel" value="${esc(p.tel || '')}" autocomplete="off"></label><p class="em-nota" role="status" data-m>Se guarda solo en este dispositivo.</p><button type="button" class="em-principal" data-ok>Guardar</button>${mios[id] ? '<button type="button" class="em-enlace" data-borra style="margin-top:12px">Quitar mi horario</button>' : ''}`, (d, q) => {
     q('[data-copia]').onclick = () => { for (const i of [2, 3, 4, 5]) q(`[data-dia="${i}"]`).value = q('[data-dia="1"]').value; };
     q('[data-ok]').onclick = () => { const n = {}; let mal = null; for (const i of orden) { const e = q(`[data-dia="${i}"]`), h = D.horas(e.value); if (e.value.trim() && !h.length) mal ||= e; n[i] = h; } if (mal) { q('[data-m]').textContent = 'Hay una hora que no se entiende. Escríbela así: 19:30'; mal.focus(); return; } const f = new Date(), tel = q('[data-tel]').value.trim(), algo = orden.some((i) => n[i].length); mios[id] = { ...(algo ? { t: n } : {}), tel, c: `${f.getFullYear()}-${f.getMonth() + 1}-${f.getDate()}` }; if (!algo && !tel) delete mios[id]; if (!guarda('mios', mios)) { q('[data-m]').textContent = 'No se ha podido guardar en este dispositivo.'; return; } d.close(); pinta(); abreP(p.id); };
@@ -701,7 +730,7 @@ const H = {
   aa: () => hoja('Fondo y mapas', `<h3>Fondo</h3><div class="em-fondos" role="group" aria-label="Fondo">${[['auto', 'Auto'], ['blanco', 'Blanco'], ['claro', 'Claro'], ['noche', 'Noche']].map(([f, t]) => `<button type="button" data-f="${f}"><span aria-hidden="true" data-muestra="${f}"></span>${t}</button>`).join('')}</div><h3>Abrir «Cómo llegar» con</h3>${selector('mapas', 'Mapas', aj.mapas, [['auto', 'Auto'], ['apple', 'Apple'], ['google', 'Google']])}<button type="button" class="em-principal" data-cierra>Listo</button>`, (d) => {
     const m = () => d.querySelectorAll('[data-f]').forEach((b) => { const s = b.dataset.f === aj.fondo; b.setAttribute('aria-pressed', s); b.firstChild.innerHTML = s ? emi('visto') : 'Aa'; }); m();
     d.addEventListener('click', (e) => { const b = e.target.closest('[data-f],[data-v]'); if (!b) return; if (b.dataset.f) { aj.fondo = b.dataset.f; m(); } else { aj.mapas = b.dataset.v; [...b.parentNode.children].forEach((x) => x.setAttribute('aria-pressed', x === b)); } guarda('ajustes', aj); ponFondo(); }); d.addEventListener('close', () => pinta()); }),
-  fuentes: () => hoja('De dónde salen los horarios', `<h3>Parroquias y diócesis</h3><p class="em-nota">Los horarios publicados por la iglesia tienen prioridad. En cada ficha puedes abrir su fuente y ver la fecha si consta.</p><h3>Ember y OpenStreetMap</h3><p class="em-nota"><a href="https://ember.dpgu.me/app/" target="_blank" rel="noopener">Ember</a> aporta horarios de misa. OpenStreetMap aporta ubicaciones y, cuando están publicados, horarios orientativos.</p><p class="em-nota">© colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL).</p><h3>Tu ubicación</h3><p class="em-nota">Las distancias se calculan en este dispositivo. Al buscar cerca de ti se consulta a los proveedores con tu ubicación redondeada a unos 100 metros. Al buscar por localidad los proveedores reciben la zona elegida. <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener">Nominatim</a> consulta nombres, localidades y direcciones cuando pulsas Buscar.</p><h3>Tu horario</h3><p class="em-nota">Puedes apuntar un horario para consultarlo en este dispositivo.</p><button type="button" class="em-principal" data-cierra>Listo</button>`),
+  fuentes: () => hoja('De dónde salen los horarios', `<h3>Parroquias y diócesis</h3><p class="em-nota">La app contrasta los horarios por iglesia y por día. Tiene en cuenta la vigencia, la fecha publicada y las diferencias entre fuentes. La lectura automática de Toledo se actualiza a partir del directorio de la Archidiócesis. Las webs parroquiales compatibles se consultan al buscar. Las fichas indican qué horarios se han podido comparar.</p><h3>Ember y OpenStreetMap</h3><p class="em-nota"><a href="https://ember.dpgu.me/app/" target="_blank" rel="noopener">Ember</a> aporta horarios de misa. OpenStreetMap aporta ubicaciones y, cuando están publicados, horarios orientativos.</p><p class="em-nota">© colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL).</p><h3>Tu ubicación</h3><p class="em-nota">Las distancias se calculan en este dispositivo. Al buscar cerca de ti se consulta a los proveedores con tu ubicación redondeada a unos 100 metros. Al buscar por localidad los proveedores reciben la zona elegida. <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener">Nominatim</a> consulta nombres, localidades y direcciones cuando pulsas Buscar.</p><h3>Tu horario</h3><p class="em-nota">Puedes apuntar un horario para consultarlo en este dispositivo.</p><button type="button" class="em-principal" data-cierra>Listo</button>`),
   instalar: () => hoja('Instalación y uso sin conexión', `<h3>En iPhone y iPad</h3><p class="em-nota">Abre esta página en Safari, toca Compartir y elige «Añadir a pantalla de inicio».</p><h3>En Android</h3><p class="em-nota">En el menú de Chrome, elige «Instalar aplicación».</p><h3>Sin conexión</h3><p class="em-nota">Se ven la última búsqueda y tus parroquias guardadas. Para buscar en otro sitio hace falta internet.</p><button type="button" class="em-principal" data-cierra>Listo</button>`),
   version: () => hoja('Actualizaciones', '<p class="em-nota" role="status">Buscando actualizaciones…</p><div data-b></div>', async (h, q) => {
     const di = (t, b = '') => { q('.em-nota').textContent = t; q('[data-b]').innerHTML = b; };
@@ -712,8 +741,9 @@ const H = {
   }, { clase: 'em-aviso-actualizacion' }),
 };
 document.addEventListener('click', (e) => {
-  const x = e.target.closest('[data-gps],[data-origen],[data-otra],[data-lejos],[data-orden],[data-p],[data-hoja],[data-sitio]'); if (!x || x.closest('dialog')) return; const d = x.dataset;
-  if ('gps' in d) { if (vista === 'inicio' && lugar && !lugar.gps && x.closest('.titulo-explorar')) carga(lugar, radio); else localiza(); }
+  const x = e.target.closest('[data-gps],[data-origen],[data-otra],[data-lejos],[data-orden],[data-p],[data-hoja],[data-sitio],[data-mapa-iglesias]'); if (!x || x.closest('dialog')) return; const d = x.dataset;
+  if ('mapaIglesias' in d) abreMapa();
+  else if ('gps' in d) { if (vista === 'inicio' && lugar && !lugar.gps && x.closest('.titulo-explorar')) carga(lugar, radio); else localiza(); }
   else if ('origen' in d) actualizaOrigen({ solicitar: true, actualizarCerca: true });
   else if ('otra' in d) { if (lugar?.gps) localiza(false, radio); else carga(lugar, radio); }
   else if ('lejos' in d) localiza(false, { 5: 12, 12: 25 }[radio || 5] || 50);
@@ -745,7 +775,7 @@ document.addEventListener('visibilitychange', () => {
 setInterval(() => { if (!document.hidden && !estado && vista === 'inicio' && lugar && !$('dialog[open]')) pinta(); }, 6e4);
 Cristal.monta(PEST.map(([k, n, t]) => `<a href="#${k === 'inicio' ? '' : k}" draggable="false">${ico(n)}<span>${t}</span></a>`).join(''), (i) => ve(PEST[i][0]));
 ponFondo();
-fetch('parroquias.json').then((r) => r.json()).then((j) => { fijas = j; }).catch(() => {}).finally(() => {
+queueMicrotask(() => {
   if (ruta() !== 'buscar' || vista !== 'buscar') pinta();
   if (!estado && ((ruta() === 'inicio' && lugar) || (ruta() === 'guardadas' && guardadas.length))) {
     actualizaOrigen({ actualizarCerca: true });

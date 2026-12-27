@@ -23,7 +23,8 @@ const Datos = (() => {
     const variante = p.variantes?.find(({ desde, hasta }) => desde <= mmdd(d) && mmdd(d) <= hasta);
     return variante ? { ...base, ...variante.horas } : base || null;
   }
-  const conHorario = (p) => !!(p.mio || p.todo || p.inv || p.ver || p.horario?.servicios?.length);
+  const tieneHoras = (p) => !!(p.todo || p.inv || p.ver || p.temporadas?.length || p.excepciones?.length || p.horario?.servicios?.length);
+  const conHorario = (p) => !!(p.mio || tieneHoras(p) || fuentesHorario(p).some(tieneHoras));
   // null: la fuente no lo dice. []: ese día no hay misa.
   function misas(p, d) {
     const t = tabla(p, d); if (!t) return null;
@@ -34,23 +35,6 @@ const Datos = (() => {
     return L ? [...L].sort((a, b) => minutos(a) - minutos(b)) : null;
   }
   const minutos = (h) => { const [a, b] = h.split(':'); return a * 60 + +b; };
-  function proxima(p, ahora, margen = 0) {
-    if (!p.mio && p.horario) return ember.proxima(p.horario, ahora, margen);
-    let hueco = false; // algún día anterior del que la fuente no dice nada
-    for (let i = 0; i < 8; i++) { const d = suma(ahora, i), L = misas(p, d); if (!L) hueco = true; for (const h of L || []) { const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), ...h.split(':').map(Number)); if (t - ahora >= margen * 6e4) return { t, h, i, aviso: especial(d), hueco }; } }
-    return null;
-  }
-  function discrepancias(p, ahora, cita) {
-    if (!cita || p.mio || !p.alternativas?.length) return [];
-    const civil = p.horario ? ember.calendario(p.horario, ahora)[cita.i].dia : new Date(Date.UTC(cita.t.getFullYear(), cita.t.getMonth(), cita.t.getDate()));
-    const dia = new Date(civil.getUTCFullYear(), civil.getUTCMonth(), civil.getUTCDate());
-    const horas = (fuente) => (fuente.horario ? ember.calendario(fuente.horario, ahora).find((d) => +d.dia === +civil)?.horas : misas(fuente, dia))?.map(minutos).sort((a, b) => a - b);
-    const principal = horas(p);
-    return principal?.length ? p.alternativas.filter((fuente) => {
-      const otras = horas(fuente);
-      return otras?.length && (otras.length !== principal.length || otras.some((h, i) => h !== principal[i]));
-    }) : [];
-  }
   const km = (a, b) => { const r = Math.PI / 180, x = Math.sin((b.la - a.la) * r / 2) ** 2 + Math.cos(a.la * r) * Math.cos(b.la * r) * Math.sin((b.lo - a.lo) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(Math.min(1, x))); };
   // Aproximado: línea recta más un 30 %, a 4,5 km/h andando o 40 km/h en coche.
   const viaje = (k) => k <= 1.3 ? { min: Math.max(1, Math.round(k * 1.3 / 4.5 * 60)), pie: true } : { min: Math.round(3 + k * 1.3 / 40 * 60), pie: false };
@@ -177,53 +161,48 @@ const Datos = (() => {
     const v = g['addr:city'] || g['addr:town'] || g['addr:village'] || g['addr:municipality'] || localidades[0] || '';
     const pais = /^[a-z]{2}$/i.test(g['addr:country'] || '') ? llano(g['addr:country']) : '';
     const calle = [g['addr:street'], g['addr:housenumber']].filter(Boolean).join(', ');
-    const st = g.mass_times || g.service_times || g['service_times:es'], t = osmHoras(st), web = g['contact:website'] || g.website || g.url || '';
-    return { id: e.type[0] + e.id, n, v, localidades, pais, region: g['addr:province'] || g['addr:state'] || '', d: calle ? [calle, [g['addr:postcode'], v].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '', la, lo, tel: (g['contact:phone'] || g.phone || g['contact:mobile'] || '').split(';')[0].trim(), web: /^https?:\/\//i.test(web) ? web : /^www\./i.test(web) ? 'https://' + web : '', ...(t ? { todo: t } : {}), ...(st ? { crudo: st, fu: 'OpenStreetMap', u: `https://www.openstreetmap.org/${e.type}/${e.id}`, of: 0, c: g['check_date:service_times'] || '' } : {}), catolica, mapa: true };
+    const st = g.mass_times || g.service_times || g['service_times:es'], web = g['contact:website'] || g.website || g.url || '';
+    const t = st && !/\b(confesi[oó]n|confession|adoraci[oó]n|adoration|rosario|rosary|vespers|open)\b/i.test(st) ? osmHoras(st) : null;
+    return { id: e.type[0] + e.id, n, v, localidades, pais, region: g['addr:province'] || g['addr:state'] || '', d: calle ? [calle, [g['addr:postcode'], v].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '', la, lo, tel: (g['contact:phone'] || g.phone || g['contact:mobile'] || '').split(';')[0].trim(), web: /^https?:\/\//i.test(web) ? web : /^www\./i.test(web) ? 'https://' + web : '', ...(t ? { todo: t, fu: 'OpenStreetMap', u: `https://www.openstreetmap.org/${e.type}/${e.id}`, c: g[`check_date:${g.mass_times ? 'mass_times' : 'service_times'}`] || '', clase: 'mapa' } : {}), catolica, mapa: true };
   }
   const identificadores = (p) => [p.id, ...(p.alias || [])];
   const mismoId = (p, q) => identificadores(p).some((id) => q.id === id || q.alias?.includes(id));
-  const camposHorario = ['todo', 'inv', 'ver', 'tv', 'ps', 'variantes', 'horario', 'crudo', 'fu', 'u', 'c', 'of', 'nota'];
-  const prioridad = (p) => !p.catolica || !conHorario(p) ? 0 : p.of ? 4 : p.horario && p.c ? 3 : p.fu === 'OpenStreetMap' ? 1 : 2;
+  const camposHorario = ['todo', 'inv', 'ver', 'tv', 'ps', 'variantes', 'horario', 'temporadas', 'excepciones', 'fu', 'u', 'c', 'clase', 'consultada', 'parciales'];
+  function fuentesHorario(p) {
+    if (p.fuentesHorario) return p.fuentesHorario;
+    return [p, ...(p.alternativas || [])].filter(f => f.u && tieneHoras(f)).map(f =>
+      Object.fromEntries(camposHorario.filter(k => f[k] !== undefined).map(k => [k, f[k]])));
+  }
 
-  function incorporaTemplo(q, p, preferir = false) {
+  function incorporaTemplo(q, p) {
     const alias = [...new Set([...identificadores(q), ...identificadores(p)])].filter((id) => id !== q.id);
     if (alias.length) q.alias = alias;
-    for (const campo of ['d', 'tel', 'web', 'v', 'pais', 'region', 'enlaceEmber']) q[campo] ||= p[campo];
-    const pesoNuevo = prioridad(p), pesoActual = prioridad(q);
-    const gana = pesoNuevo > pesoActual || (pesoNuevo > 0 && pesoNuevo === pesoActual &&
-      ((p.c && (!q.c || p.c > q.c)) || (preferir && (p.c || '') === (q.c || ''))));
-    const alternativas = [...(q.alternativas || []), ...(p.alternativas || [])];
-    if (pesoNuevo && pesoActual && p.u && q.u && p.u !== q.u) {
-      const alterna = gana ? q : p;
-      alternativas.push(Object.fromEntries([...camposHorario, 'pais', 'mapa'].map((campo) => [campo, alterna[campo]])));
+    for (const campo of ['d', 'tel', 'web', 'v', 'pais', 'region', 'enlaceEmber', 'webOficial']) q[campo] ||= p[campo];
+    const observadas = new Map();
+    for (const f of [...fuentesHorario(q), ...fuentesHorario(p)]) {
+      const anterior = observadas.get(f.u);
+      if (!anterior || (f.consultada || f.c || '') >= (anterior.consultada || anterior.c || '')) observadas.set(f.u, f);
     }
-    if (gana) {
-      for (const campo of camposHorario) {
-        if (p[campo] === undefined) delete q[campo];
-        else q[campo] = p[campo];
-      }
-    }
-    const diferentes = [...new Map(alternativas.filter((a) => a.u && a.u !== q.u).map((a) => [a.u, a])).values()];
-    if (diferentes.length) q.alternativas = diferentes;
-    else delete q.alternativas;
+    q.fuentesHorario = [...observadas.values()];
     return q;
   }
 
   function completaTemplo(p, candidatas) {
     const catolicas = candidatas.filter((q) => q.catolica);
-    const directa = catolicas.find((q) => mismoId(p, q));
-    if (directa) return incorporaTemplo({ ...p }, directa, true);
+    const directas = catolicas.filter((q) => mismoId(p, q));
+    if (directas.length) return directas.reduce((templo, dato) => incorporaTemplo(templo, dato), { ...p });
     const similares = catolicas.filter((q) => mismoTemplo(p, q));
-    return similares.length === 1 ? incorporaTemplo({ ...p }, similares[0], true) : p;
+    return similares.length === 1 ? incorporaTemplo({ ...p }, similares[0]) : p;
   }
 
   // El mapa sin denominación solo enriquece una iglesia identificada por otra fuente.
-  function mezclaTemplos(fijas, mapa, externas) {
-    const resultado = fijas.map((p) => ({ ...p, catolica: true }));
+  function mezclaTemplos(mapa, externas) {
+    const resultado = [];
     const situadas = new Set();
     const directorio = externas.filter((p) => p.catolica && !OTROS_NOMBRES.test(llano(p.n)));
     for (const p of [...mapa.filter((m) => m.catolica), ...directorio, ...mapa.filter((m) => !m.catolica)]) {
-      const q = resultado.find((r) => mismoId(r, p)) || resultado.filter((r) => mismoTemplo(r, p)).sort((a, b) => km(a, p) - km(b, p))[0];
+      const similares = resultado.filter((r) => mismoTemplo(r, p));
+      const q = resultado.find((r) => mismoId(r, p)) || (similares.length === 1 ? similares[0] : null);
       if (!q) { if (p.catolica) resultado.push({ ...p }); continue; }
       if (p.mapa && !q.mapa && !situadas.has(q)) {
         q.la = p.la; q.lo = p.lo;
@@ -233,12 +212,12 @@ const Datos = (() => {
     }
     return resultado;
   }
-  function une(osm, fijas, aqui, radio, externas = []) {
+  function une(osm, aqui, radio, externas = []) {
     const cerca = (p) => km(p, aqui) <= radio + 0.3 && enLocalidad(p, aqui);
-    return mezclaTemplos(fijas.filter(cerca), osm.map(deOsm).filter((p) => p && cerca(p)), externas.filter(cerca));
+    return mezclaTemplos(osm.map(deOsm).filter((p) => p && cerca(p)), externas.filter(cerca));
   }
 
-  function iglesiasPorNombre(consulta, osm, fijas, externas, localidad) {
+  function iglesiasPorNombre(consulta, osm, externas, localidad) {
     const palabras = (s) => LOCALIDAD(s).split(' ').filter((x) => x && !COMUN.has(x));
     const buscadas = palabras(consulta);
     const coincide = (p) => {
@@ -248,13 +227,10 @@ const Datos = (() => {
     };
     const mapa = osm.filter((e) => e.tags.amenity === 'place_of_worship').map(deOsm).filter(Boolean);
     const horarios = externas.filter((p) => p.catolica && coincide(p) && !OTROS_NOMBRES.test(llano(p.n)));
-    const candidatos = [...mapa.filter(coincide), ...horarios];
-    const oficiales = fijas.filter((p) => (!localidad || enLocalidad(p, localidad)) &&
-      (coincide(p) || candidatos.some((q) => mismoTemplo(p, q))));
     const relevantes = mapa.filter((p) => coincide(p) ||
-      [...oficiales, ...horarios].some((q) => mismoId(p, q) || mismoTemplo(p, q)));
-    return mezclaTemplos(oficiales, relevantes, horarios);
+      horarios.some((q) => mismoId(p, q) || mismoTemplo(p, q)));
+    return mezclaTemplos(relevantes, horarios);
   }
-  return { DIAS, pascua, precepto, especial, verano, tabla, conHorario, misas, proxima, discrepancias, km, viaje, horas, osmHoras, une, suma, llano, minutos, lugarBuscado, separaLocalidad, enLocalidad, referenciaTemplo, iglesiasPorNombre, completaTemplo };
+  return { DIAS, pascua, precepto, especial, verano, tabla, conHorario, tieneHoras, misas, km, viaje, horas, osmHoras, une, suma, llano, minutos, lugarBuscado, separaLocalidad, enLocalidad, referenciaTemplo, iglesiasPorNombre, completaTemplo, deOsm, fuentesHorario };
 })();
 if (typeof module !== 'undefined') module.exports = Datos;
