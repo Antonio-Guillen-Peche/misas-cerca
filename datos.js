@@ -74,6 +74,7 @@ const Datos = (() => {
   const NOMBRE_CATOLICO = /\b(iglesia catolica|parroquia catolica|igreja catolica|paroquia catolica|catholic church|catholic parish|eglise catholique|chiesa cattolica|katholische kirche)\b/;
   const LOCALIDAD = (s) => llano(s || '').replace(/^\d{4,6}\s+/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const SITIOS = ['municipality', 'city', 'town', 'village', 'hamlet', 'borough', 'city_district', 'suburb', 'quarter', 'neighbourhood', 'locality'];
+  const ELEMENTOS_DE_TRANSITO = new Set(['bus_stop', 'stop_position', 'platform', 'crossing', 'traffic_signals', 'motorway_junction']);
   const EDIFICIOS_CULTO = new Set(['church', 'chapel', 'cathedral', 'basilica', 'monastery', 'mosque', 'synagogue', 'temple']);
   const categoria = (x) => x.category || x.class;
   const esTemploBuscado = (x) => x.type === 'place_of_worship' || x.extratags?.amenity === 'place_of_worship'
@@ -81,7 +82,8 @@ const Datos = (() => {
 
   function lugarBuscado(x) {
     const clase = categoria(x), a = x.address || {};
-    if (esTemploBuscado(x) || (clase && !['place', 'boundary', 'highway'].includes(clase) && !(clase === 'building' && a.house_number))) return null;
+    if (esTemploBuscado(x) || ELEMENTOS_DE_TRANSITO.has(x.type) || ELEMENTOS_DE_TRANSITO.has(x.addresstype)) return null;
+    if (clase && !['place', 'boundary', 'highway'].includes(clase) && !(clase === 'building' && a.house_number)) return null;
     const la = Number(x.lat), lo = Number(x.lon);
     if (!Number.isFinite(la) || !Number.isFinite(lo)) return null;
     const esLugar = SITIOS.includes(x.addresstype);
@@ -93,7 +95,32 @@ const Datos = (() => {
       const [sur, norte, oeste, este] = x.boundingbox.map(Number);
       alcance = Math.min(50, Math.max(5, Math.ceil(Math.max(km({ la, lo }, { la: sur, lo: oeste }), km({ la, lo }, { la: sur, lo: este }), km({ la, lo }, { la: norte, lo: oeste }), km({ la, lo }, { la: norte, lo: este })) + 1)));
     }
-    return { la, lo, n, pais: a.country_code || '', forma, alcance, clave: `${x.osm_type || ''}:${x.osm_id || x.place_id || ''}:${LOCALIDAD(n)}` };
+    return { la, lo, n, pais: a.country_code || '', forma, alcance, esLocalidad: esLugar, clave: `${x.osm_type || ''}:${x.osm_id || x.place_id || ''}:${LOCALIDAD(n)}` };
+  }
+
+  // El directorio busca el nombre del templo. Una localidad reconocida al final
+  // de la consulta sirve para acotar coincidencias, incluso si el mapa dio una parada.
+  function separaLocalidad(consulta, resultados) {
+    const palabras = [...consulta.matchAll(/[\p{L}\p{N}]+/gu)];
+    const coincidencias = [];
+    for (const resultado of resultados) {
+      const a = resultado.address || {};
+      for (const n of [a.city, a.town, a.village, a.hamlet, a.municipality]) {
+        if (!n) continue;
+        const sufijos = [n, ...(a.country ? [`${n} ${a.country}`] : [])];
+        for (const sufijo of sufijos) {
+          const partes = LOCALIDAD(sufijo).split(' '), inicio = palabras.length - partes.length;
+          if (inicio <= 0 || !partes.every((parte, i) => parte === llano(palabras[inicio + i][0]))) continue;
+          coincidencias.push({ n, pais: a.country_code || '', inicio });
+        }
+      }
+    }
+    coincidencias.sort((a, b) => a.inicio - b.inicio);
+    const primera = coincidencias[0];
+    if (!primera) return null;
+    const paises = new Set(coincidencias.filter(c => c.inicio === primera.inicio && c.pais).map(c => c.pais));
+    const nombre = consulta.slice(0, palabras[primera.inicio].index).replace(/[\s,;]+$/, '');
+    return nombre ? { nombre, localidad: { n: primera.n, pais: paises.size === 1 ? [...paises][0] : '' } } : null;
   }
 
   function referenciaTemplo(x) {
@@ -163,7 +190,8 @@ const Datos = (() => {
     if (alias.length) q.alias = alias;
     for (const campo of ['d', 'tel', 'web', 'v', 'pais', 'region', 'enlaceEmber']) q[campo] ||= p[campo];
     const pesoNuevo = prioridad(p), pesoActual = prioridad(q);
-    const gana = pesoNuevo > pesoActual || (preferir && pesoNuevo > 0 && pesoNuevo === pesoActual);
+    const gana = pesoNuevo > pesoActual || (pesoNuevo > 0 && pesoNuevo === pesoActual &&
+      ((p.c && (!q.c || p.c > q.c)) || (preferir && (p.c || '') === (q.c || ''))));
     const alternativas = [...(q.alternativas || []), ...(p.alternativas || [])];
     if (pesoNuevo && pesoActual && p.u && q.u && p.u !== q.u) {
       const alterna = gana ? q : p;
@@ -193,7 +221,8 @@ const Datos = (() => {
   function mezclaTemplos(fijas, mapa, externas) {
     const resultado = fijas.map((p) => ({ ...p, catolica: true }));
     const situadas = new Set();
-    for (const p of [...mapa.filter((m) => m.catolica), ...externas, ...mapa.filter((m) => !m.catolica)]) {
+    const directorio = externas.filter((p) => p.catolica && !OTROS_NOMBRES.test(llano(p.n)));
+    for (const p of [...mapa.filter((m) => m.catolica), ...directorio, ...mapa.filter((m) => !m.catolica)]) {
       const q = resultado.find((r) => mismoId(r, p)) || resultado.filter((r) => mismoTemplo(r, p)).sort((a, b) => km(a, p) - km(b, p))[0];
       if (!q) { if (p.catolica) resultado.push({ ...p }); continue; }
       if (p.mapa && !q.mapa && !situadas.has(q)) {
@@ -209,19 +238,23 @@ const Datos = (() => {
     return mezclaTemplos(fijas.filter(cerca), osm.map(deOsm).filter((p) => p && cerca(p)), externas.filter(cerca));
   }
 
-  function iglesiasPorNombre(consulta, osm, fijas, externas) {
+  function iglesiasPorNombre(consulta, osm, fijas, externas, localidad) {
     const palabras = (s) => LOCALIDAD(s).split(' ').filter((x) => x && !COMUN.has(x));
     const buscadas = palabras(consulta);
     const coincide = (p) => {
-      const nombre = palabras(p.n), direccion = palabras(`${p.v || ''} ${p.d || ''} ${p.region || ''}`);
+      const nombre = palabras(p.n), direccion = palabras([p.v, p.d, p.region, ...(p.localidades || [])].filter(Boolean).join(' '));
+      if (localidad && !enLocalidad(p, localidad)) return false;
       return buscadas.some((x) => nombre.includes(x)) && buscadas.every((x) => nombre.includes(x) || direccion.includes(x));
     };
     const mapa = osm.filter((e) => e.tags.amenity === 'place_of_worship').map(deOsm).filter(Boolean);
-    const horarios = externas.filter((p) => p.catolica && !OTROS_NOMBRES.test(llano(p.n)));
-    const candidatos = [...mapa, ...horarios];
-    const oficiales = fijas.filter((p) => coincide(p) || candidatos.some((q) => mismoTemplo(p, q)));
-    return mezclaTemplos(oficiales, mapa, horarios);
+    const horarios = externas.filter((p) => p.catolica && coincide(p) && !OTROS_NOMBRES.test(llano(p.n)));
+    const candidatos = [...mapa.filter(coincide), ...horarios];
+    const oficiales = fijas.filter((p) => (!localidad || enLocalidad(p, localidad)) &&
+      (coincide(p) || candidatos.some((q) => mismoTemplo(p, q))));
+    const relevantes = mapa.filter((p) => coincide(p) ||
+      [...oficiales, ...horarios].some((q) => mismoId(p, q) || mismoTemplo(p, q)));
+    return mezclaTemplos(oficiales, relevantes, horarios);
   }
-  return { DIAS, pascua, precepto, especial, verano, tabla, conHorario, misas, proxima, discrepancias, km, viaje, horas, osmHoras, une, suma, llano, minutos, lugarBuscado, enLocalidad, referenciaTemplo, iglesiasPorNombre, completaTemplo };
+  return { DIAS, pascua, precepto, especial, verano, tabla, conHorario, misas, proxima, discrepancias, km, viaje, horas, osmHoras, une, suma, llano, minutos, lugarBuscado, separaLocalidad, enLocalidad, referenciaTemplo, iglesiasPorNombre, completaTemplo };
 })();
 if (typeof module !== 'undefined') module.exports = Datos;
