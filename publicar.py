@@ -3,7 +3,8 @@
 import hashlib, json, pathlib
 R = pathlib.Path(__file__).parent
 FUERA = {'sw.js', 'publicar.py', 'README.md', 'licencias.txt', '.nojekyll'}
-todos = sorted(p for p in R.rglob('*') if p.is_file() and '.git' not in p.parts and p.name not in FUERA and 'pruebas' not in p.parts)
+DIRECTORIOS_FUERA = {'.git', '.github', 'pruebas', 'herramientas', 'fuentes', '__pycache__'}
+todos = sorted(p for p in R.rglob('*') if p.is_file() and not DIRECTORIOS_FUERA.intersection(p.relative_to(R).parts) and p.name not in FUERA)
 h = hashlib.sha256()
 for p in todos: h.update(p.relative_to(R).as_posix().encode() + p.read_bytes())
 fijos = ['./'] + [p.relative_to(R).as_posix() for p in todos if p.name != 'index.html']

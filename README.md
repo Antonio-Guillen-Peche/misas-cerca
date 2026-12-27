@@ -1,19 +1,20 @@
-# Misas cerca
+# Misas Cerca
 
-App que busca iglesias católicas por geolocalización o dentro de la localidad elegida. Cuando encuentra horarios, muestra su procedencia y la próxima misa disponible.
+Busca iglesias católicas por GPS, nombre y localidad. «Ver en el mapa» abre los mismos resultados sobre OpenStreetMap. Los nombres se muestran junto a sus pines y los controles acercan o alejan el mapa.
 
-- `parroquias.json` recoge horarios publicados por parroquias, arciprestazgos y diócesis. `fu` y `u` identifican la fuente y `c` es la fecha de consulta. Si falta un horario, la ficha indica la dirección o el teléfono cuando constan.
-- `datos.js` comprueba la identificación católica, aplica los límites de la localidad y unifica las fichas del mapa y de los directorios. Los horarios parroquiales o diocesanos tienen prioridad.
-- `ember.js` consulta el directorio de Ember por nombre y por ubicación. Calcula las misas en la hora local del templo y aplica las adiciones y cancelaciones del horario.
-- `index.html`, `app.js`, `estilo.css`, `cristal.js`: la app.
+## Fuentes y horarios
 
-En `parroquias.json`, los días van de 1 (lunes) a 6 (sábado), 0 es domingo, `f` es festivo y `v` es víspera de festivo. `inv` es invierno, `ver` verano y `todo` todo el año. `tv` indica las fechas de verano. Una lista vacía indica que la fuente vincula el cambio de temporada con el cambio de hora. Si la fuente da dos temporadas sin indicar las fechas, la ficha muestra ambos horarios y la portada usa las horas que coinciden. En la tabla, un día que falta figura como «No consta».
+- OpenStreetMap aporta lugares y etiquetas de servicio. Ember aporta horarios estructurados cuando dispone de ellos.
+- La tarea [Leer horarios de la diócesis](.github/workflows/fuentes-oficiales.yml) consulta el directorio público de Toledo. La app solo acepta esa lectura durante tres días. Un fallo de extracción conserva la lectura anterior hasta su caducidad.
+- Cuando un proveedor da la web del templo, la app intenta leer su horario público de WordPress. La lectura requiere acceso entre dominios y un formato reconocible. Las webs enlazadas desde el directorio diocesano tienen su procedencia registrada. Se limitan las consultas y se memorizan durante unos minutos.
+- El directorio diocesano se vincula a templos descubiertos durante la búsqueda mediante nombre y localidad. La posición proviene de la búsqueda. El horario guarda su enlace, fecha de consulta y fecha publicada cuando consta.
+- `horarios.js` resuelve cada fecha en el huso del templo. Compara horarios aplicables, vigencia publicada y excepciones explícitas. Las fuentes conservan sus propios horarios. Si dos horarios plausibles chocan, la ficha explica la discrepancia. Las copias del mismo origen se agrupan. Un horario incompleto o antiguo se señala como orientativo.
 
-## Publicar un cambio
+## Pruebas y publicación
 
-1. Ejecuta `node pruebas/datos.mjs`.
-2. Sube `VERSION` en `app.js`.
-3. Ejecuta `python3 publicar.py`.
-4. Sube los archivos a `main`.
+1. Ejecuta `node --test pruebas/datos.mjs`.
+2. Para obtener una lectura de Toledo ejecuta `python3 herramientas/actualizar-fuentes.py` con `lxml` instalado.
+3. Sube la versión y ejecuta `python3 publicar.py`.
+4. Publica el cambio en `main`. El archivo de lectura automática se sirve actualizado desde GitHub y queda fuera de la caché fija de instalación.
 
-Ubicaciones de © colaboradores de [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL). Horarios de [Ember](https://ember.dpgu.me/app/) y de las fuentes parroquiales enlazadas en cada ficha. Edición de Antonio Guillén Peche.
+Ubicaciones y mapa de [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL). Horarios de [Ember](https://ember.dpgu.me/app/) y de las fuentes parroquiales y diocesanas consultadas. Edición de Antonio Guillén Peche. Consulta [licencias.txt](licencias.txt) para las bibliotecas.

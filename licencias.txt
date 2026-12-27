@@ -114,3 +114,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 
 Datos de iglesias: © colaboradores de OpenStreetMap, licencia ODbL (https://www.openstreetmap.org/copyright).
+
+Leaflet 1.9.4 · BSD-2-Clause
+https://leafletjs.com/ · licencia en vendor/leaflet/LICENSE
+
+@photostructure/tz-lookup 11.7.0 · CC0-1.0
+https://github.com/photostructure/tz-lookup · licencia en vendor/tz-lookup-LICENSE.txt
