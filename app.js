@@ -1,5 +1,5 @@
 (() => {
-const VERSION = '1.4.0', D = Datos, Hor = Horarios;
+const VERSION = '1.4.1', D = Datos, Hor = Horarios;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -90,6 +90,11 @@ function buscaP(id) {
   return p;
 }
 
+function conLocalidad(p, l) {
+  if (!l?.esLocalidad || !D.enLocalidad(p, l)) return p;
+  return { ...p, pais: p.pais || l.pais, localidades: [...new Set([...(p.localidades || []), l.n])] };
+}
+
 /* ---------- mapa abierto: OpenStreetMap ---------- */
 const SERVIDORES = ['https://overpass.openstreetmap.fr/api/interpreter', 'https://overpass-api.de/api/interpreter'];
 async function pide(url, op = {}, seg = 18, c = new AbortController()) { const t = setTimeout(() => c.abort(), seg * 1000); try { const r = await fetch(url, { ...op, signal: c.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); } }
@@ -141,7 +146,8 @@ async function carga(l, r0) {
   }
   const cerca = p => D.km(p, l) <= radio + 0.3 && D.enLocalidad(p, l);
   const candidatos = [...D.une(crudas, l, radio, externas), ...crudas.map(D.deOsm).filter(p => p && !p.catolica && cerca(p))];
-  const { templos: cotejadas, incompleta } = await Fuentes.coteja(candidatos.sort((a, b) => D.km(a, l) - D.km(b, l)));
+  const { templos: cotejadas, incompleta } = await Fuentes.coteja(candidatos
+    .map(p => conLocalidad(p, l)).sort((a, b) => D.km(a, l) - D.km(b, l)));
   if (n !== turno) return;
   oficiales = cotejadas;
   if (navigator.onLine === false) fallo = 'Estás sin conexión. Se muestran los datos disponibles en el dispositivo.';
@@ -317,6 +323,25 @@ function muestraConsulta() {
   }).join('');
 }
 
+async function buscaPorZonaDeLaIglesia(q) {
+  const coma = q.lastIndexOf(','), fin = q.match(/\s+([\p{L}][\p{L}\p{M}-]{2,})$/u);
+  const nombre = (coma > 0 ? q.slice(0, coma) : fin ? q.slice(0, fin.index) : '').trim();
+  const municipio = (coma > 0 ? q.slice(coma + 1) : fin?.[1] || '').trim();
+  if (!nombre || !municipio) return null;
+  const clave = D.llano(municipio).replace(/\s+/g, ' ');
+  const lectura = await buscaConCache(`mapa:${clave}`, () => mapaPorNombre(municipio)).catch(() => null);
+  if (!lectura) return null;
+  const sitios = lectura.lugares.filter(({ lugar: l }) => l.esLocalidad && D.llano(l.n) === clave);
+  const lugares = ordenaLugares(sitios, municipio);
+  const lugar = lugares.length === 1 ? lugares[0].lugar : await Fuentes.identificaLocalidad(q, lugares.map(x => x.lugar));
+  if (!lugar) return { iglesias: [], lugares, incompleta: lectura.incompleta };
+  const limite = Math.min(lugar.alcance, 18);
+  const [mapa, ember] = await Promise.allSettled([iglesias(lugar, limite, 8), horariosEmber(Ember.urlCerca(lugar, limite), 8)]);
+  const candidatos = D.iglesiasPorNombre(nombre, mapa.value || [], ember.value || [], lugar).slice(0, 12);
+  const cotejo = await Fuentes.coteja(candidatos.map(p => conLocalidad(p, lugar)));
+  return { iglesias: cotejo.templos, lugares, incompleta: cotejo.incompleta || mapa.status === 'rejected' || ember.status === 'rejected' };
+}
+
 async function buscaTexto(q) {
   const n = ++turnoConsulta, clave = D.llano(q).replace(/\s+/g, ' ');
   const conocidas = () => [...templosEnZona(), ...fichasRecientes(), ...guardadas];
@@ -331,7 +356,13 @@ async function buscaTexto(q) {
   ]);
   if (n !== turnoConsulta) return;
   const { lugares: sitios = [], templos = [], separacion, incompleta } = mapa.value || {};
-  const lugares = ordenaLugares(sitios, q);
+  let lugares = ordenaLugares(sitios, q);
+  // El nombre de una localidad también puede formar parte del nombre de otro templo, en otro país.
+  if (lugares.some(({ lugar: l }) => l.esLocalidad && D.llano(l.n) === clave)) {
+    consulta = { texto: q, pendiente: false, mensaje: '', iglesias: [], lugares };
+    muestraConsulta();
+    return;
+  }
   const resolver = (registros) => D.iglesiasPorNombre(separacion?.nombre || q, templos,
     [...conocidas(), ...registros], separacion?.localidad).slice(0, 12);
   const horariosIniciales = horarios.value || [];
@@ -351,7 +382,16 @@ async function buscaTexto(q) {
   const cotejo = await Fuentes.coteja([...iglesias, ...sinDenominacion]);
   if (n !== turnoConsulta) return;
   iglesias = resolver([...encontrados, ...cotejo.templos]);
-  const fallo = incompleta || cotejo.incompleta || mapa.status === 'rejected' || directorioIncompleto;
+  let fallo = incompleta || cotejo.incompleta || mapa.status === 'rejected' || directorioIncompleto;
+  if (!iglesias.length) {
+    const zona = await buscaPorZonaDeLaIglesia(q);
+    if (n !== turnoConsulta) return;
+    if (zona?.iglesias.length || zona?.lugares.length) {
+      iglesias = zona.iglesias;
+      lugares = zona.lugares;
+      fallo ||= zona.incompleta;
+    }
+  }
   const mensaje = iglesias.length || lugares.length
     ? (fallo ? 'Resultados disponibles. La búsqueda en línea está incompleta.' : '')
     : fallo ? 'No se ha podido completar la búsqueda. Inténtalo de nuevo.' : 'No hay coincidencias. Si buscas una iglesia, prueba a añadir la localidad.';
@@ -474,8 +514,10 @@ function abreMapa() {
   if (!iglesias.length) return;
   hoja('Mapa de iglesias', '<div data-lienzo class="mapa-canvas" aria-label="Mapa de las iglesias encontradas"></div><p data-mapa-estado class="mapa-estado em-nota" role="status"></p>', (d, q) => {
     MapaIglesias.monta(d, q('[data-lienzo]'), q('[data-mapa-estado]'), iglesias, origen(), id => {
+      const seleccionada = iglesias.find(p => tieneId(p, id));
+      if (!seleccionada) return;
       d.close();
-      abreP(id);
+      requestAnimationFrame(() => abreP(id, seleccionada));
     });
   }, { clase: 'mapa-iglesias' });
 }
@@ -669,8 +711,8 @@ function horarioFicha(p, tb, pendiente = false, incompleta = false) {
   return { titulo: 'Misas', contenido: `${proxima}${contraste}${tb}${sin}${estadoFuentes}${horariosConsultados(p)}` };
 }
 
-function abreP(id) {
-  let p = buscaP(id); if (!p) return;
+function abreP(id, seleccionada = null) {
+  let p = buscaP(id) || seleccionada; if (!p) return;
   p = conHorarioVisible(p);
   const tb = filasHorario(p), es = guardadas.some((g) => tieneId(p, g.id));
   const resultado = p;

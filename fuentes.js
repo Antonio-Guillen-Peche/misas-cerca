@@ -154,6 +154,20 @@ const Fuentes = (() => {
     return (!p.pais || p.pais === 'es') && p.la >= 39.3 && p.la <= 40.55 && p.lo >= -5.55 && p.lo <= -2.55;
   }
 
+  async function identificaLocalidad(consulta, lugares) {
+    const texto = clave(consulta), opciones = lugares.filter(esZona);
+    if (!opciones.length) return null;
+    const datos = await directorio().catch(() => null);
+    if (!datos) return null;
+    const identificadas = opciones.filter(l => {
+      const localidad = clave(l.n), sufijo = ' ' + localidad;
+      if (!texto.endsWith(sufijo)) return false;
+      const iglesia = nombre(texto.slice(0, -sufijo.length));
+      return datos.templos.some(t => nombre(t.n) === iglesia && clave(t.v) === localidad);
+    });
+    return identificadas.length === 1 ? identificadas[0] : null;
+  }
+
   function partido(p, oficial) {
     if (nombre(p.n) !== nombre(oficial.n)) return false;
     const sitio = urlPublica(p.web), sitioDiocesano = urlPublica(oficial.web);
@@ -253,6 +267,6 @@ const Fuentes = (() => {
     return { templos: encontrados.map(p => D.completaTemplo(p, horarios)), incompleta };
   }
 
-  return { coteja, leeDiocesis, leeWeb, periodo, horasDeTexto };
+  return { coteja, identificaLocalidad, leeDiocesis, leeWeb, periodo, horasDeTexto };
 })();
 if (typeof module !== 'undefined') module.exports = Fuentes;
