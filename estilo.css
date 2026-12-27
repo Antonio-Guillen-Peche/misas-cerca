@@ -1930,6 +1930,7 @@ a.em-fila,a.em-enlace,a.em-principal{text-decoration:none}
 .tabla th { font-weight: inherit; text-align: left; }
 .tabla th, .tabla td { padding: 8px 7px; }
 .tabla td small, .horarios-consultados small { display: block; font-size: .82em; opacity: .8; }
+.ficha-iglesia .tabla td small { margin-block-start: 5px; }
 .horarios-consultados { margin-top: 16px; }
 .horarios-consultados ul { margin: 8px 0; padding-inline-start: 20px; }
 .horarios-consultados li { margin-bottom: 8px; }
