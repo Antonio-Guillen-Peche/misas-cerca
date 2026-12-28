@@ -14,7 +14,7 @@ Busca iglesias católicas por GPS, nombre y localidad. La pestaña «Mapa» mues
 
 1. Ejecuta `node --test pruebas/datos.mjs`.
 2. Para obtener una lectura de Toledo ejecuta `python3 herramientas/actualizar-fuentes.py` con `lxml` instalado.
-3. Sube la versión y ejecuta `python3 publicar.py`.
-4. Publica el cambio en `main`. El archivo de lectura automática se sirve actualizado desde GitHub y queda fuera de la caché fija de instalación.
+3. Sube la versión y ejecuta `python3 publicar.py`. El comando genera la portada, los archivos que esta identifica por su huella y `sw.js`.
+4. Publica esos archivos juntos en `main`. El archivo de lectura automática se sirve actualizado desde GitHub y queda fuera de la caché fija de instalación.
 
 Ubicaciones y mapa de [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL). Horarios de [Ember](https://ember.dpgu.me/app/) y de las fuentes parroquiales y diocesanas consultadas. Edición de Antonio Guillén Peche. Consulta [licencias.txt](licencias.txt) para las bibliotecas.

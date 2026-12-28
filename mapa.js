@@ -1,6 +1,7 @@
 /* El mapa usa los resultados de la vista, incluidos los filtros ya aplicados. */
 const MapaIglesias = (() => {
   let carga;
+  const recursos = document.currentScript?.dataset || {};
   const encuadres = new Map();
   const seTocan = (a, b) => a.left < b.right + 4 && a.right + 4 > b.left && a.top < b.bottom + 3 && a.bottom + 3 > b.top;
 
@@ -8,8 +9,10 @@ const MapaIglesias = (() => {
     if (!carga) {
       const enlace = document.createElement('link'), script = document.createElement('script');
       enlace.rel = 'stylesheet';
-      enlace.href = 'vendor/leaflet/leaflet.css';
-      script.src = 'vendor/leaflet/leaflet.js';
+      enlace.href = recursos.leafletCss || 'vendor/leaflet/leaflet.css';
+      enlace.integrity = recursos.leafletCssSri || '';
+      script.src = recursos.leafletJs || 'vendor/leaflet/leaflet.js';
+      script.integrity = recursos.leafletJsSri || '';
       const monta = (el) => new Promise((ok, error) => {
         el.onload = ok;
         el.onerror = error;
@@ -24,21 +27,26 @@ const MapaIglesias = (() => {
     return carga;
   }
 
-  function monta(canvas, estado, centrar, selecciona) {
-    let L, mapa, icono, zoom, cambio, datos, clave, miPin, resaltada;
-    let activo = true, ajustando = false, movido = false, cuadro = 0;
-    const registros = new Map(), vista = canvas.parentElement;
+  function monta(vista, selecciona) {
+    let L, mapa, icono, base, cambio, datos, clave, miPin, resaltada;
+    let activo = true, ajustando = false, movido = false, cuadro = 0, esperaTeselas = 0;
+    const registros = new Map(), q = s => vista.querySelector(s);
+    const canvas = q('[data-lienzo]'), estado = q('[data-teselas-mapa]'), zoom = q('.mapa-zoom');
+    const cerca = q('[data-acerca-mapa]'), lejos = q('[data-aleja-mapa]');
+    const centrar = q('[data-centrar-mapa]'), reintentar = q('[data-reintentar-mapa]');
 
-    function aviso(texto) {
+    function aviso(texto, puedeReintentar = false) {
       if (estado.textContent !== texto) estado.textContent = texto;
       estado.hidden = !texto;
+      reintentar.hidden = !puedeReintentar;
+      recolocaNombres();
     }
 
     function ordenaNombres() {
       cuadro = 0;
       if (!mapa || !canvas.isConnected) return;
       const limite = canvas.getBoundingClientRect();
-      const cajas = [zoom.getContainer(), ...vista.querySelectorAll('.mapa-resumen, .mapa-acciones')]
+      const cajas = [...vista.querySelectorAll('.mapa-zoom, .mapa-resumen, .mapa-acciones')]
         .map(nodo => nodo.getBoundingClientRect()).filter(caja => caja.width && caja.height);
       const pines = [...registros.values()];
       if (resaltada && registros.has(resaltada.p.id)) {
@@ -149,49 +157,71 @@ const MapaIglesias = (() => {
       recolocaNombres();
     }
 
+    const hayTeselas = () => !!canvas.querySelector('.leaflet-tile-loaded');
+    const sinTeselas = () => aviso('No se ha cargado el fondo del mapa.', true);
+    const revisaZoom = () => {
+      cerca.disabled = mapa.getZoom() >= mapa.getMaxZoom();
+      lejos.disabled = mapa.getZoom() <= mapa.getMinZoom();
+    };
+    cerca.onclick = () => mapa?.zoomIn();
+    lejos.onclick = () => mapa?.zoomOut();
     centrar.onclick = () => { movido = false; encuadres.delete(clave); encuadra(); recolocaNombres(); };
-    biblioteca().then(Leaflet => {
-      if (!activo || !canvas.isConnected) return;
-      L = Leaflet;
-      mapa = L.map(canvas, { minZoom: 2, maxZoom: 19, zoomControl: false, attributionControl: false,
-        scrollWheelZoom: false, zoomAnimation: !matchMedia('(prefers-reduced-motion: reduce)').matches });
-      zoom = L.control.zoom({ position: 'topright', zoomInTitle: 'Acercar', zoomOutTitle: 'Alejar' }).addTo(mapa);
-      L.control.attribution({ prefix: false }).addTo(mapa);
-      const base = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19, keepBuffer: 2,
-        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
-      });
-      let errores = 0, cargadas = 0;
-      base.on('loading', () => { errores = 0; cargadas = 0; });
-      base.on('tileerror', () => { errores++; });
-      base.on('tileload', () => { cargadas++; });
-      base.on('load', () => {
-        aviso(errores && !cargadas && !canvas.querySelector('.leaflet-tile-loaded') ? 'El fondo del mapa no está disponible.' : '');
-      });
-      base.addTo(mapa);
-      icono = L.divIcon({ className: 'pin-iglesia', html: '<span aria-hidden="true"></span>',
-        iconSize: [44, 44], iconAnchor: [22, 38], tooltipAnchor: [0, -34] });
-      mapa.on('moveend zoomend', () => { if (!ajustando) movido = true; recolocaNombres(); });
-      dibuja();
-      cambio = new ResizeObserver(() => {
-        ajustando = true;
-        mapa.invalidateSize({ animate: false, pan: true });
-        ajustando = false;
-        recolocaNombres();
-      });
-      cambio.observe(canvas);
-      document.fonts?.ready.then(recolocaNombres);
-    }).catch(() => {
-      mapa?.remove();
-      mapa = null;
-      centrar.hidden = true;
-      if (activo) aviso('No se ha podido abrir el mapa. Puedes consultar las iglesias en el listado.');
-    });
+    reintentar.onclick = () => {
+      aviso('Cargando mapa…');
+      if (base) base.redraw();
+      else prepara();
+    };
+
+    async function prepara() {
+      try {
+        L = await biblioteca();
+        if (!activo || !canvas.isConnected) return;
+        mapa = L.map(canvas, { minZoom: 2, maxZoom: 19, zoomControl: false, attributionControl: false,
+          scrollWheelZoom: false, zoomAnimation: !matchMedia('(prefers-reduced-motion: reduce)').matches });
+        L.control.attribution({ prefix: false }).addTo(mapa);
+        base = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19, keepBuffer: 2,
+          attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+        });
+        base.on('loading', () => {
+          clearTimeout(esperaTeselas);
+          esperaTeselas = setTimeout(() => { if (activo && !hayTeselas()) sinTeselas(); }, 9000);
+        });
+        base.on('tileload', () => { clearTimeout(esperaTeselas); if (estado.textContent) aviso(''); });
+        base.on('load', () => { clearTimeout(esperaTeselas); if (!hayTeselas()) sinTeselas(); });
+        base.addTo(mapa);
+        icono = L.divIcon({ className: 'pin-iglesia', html: '<span aria-hidden="true"></span>',
+          iconSize: [44, 44], iconAnchor: [22, 38], tooltipAnchor: [0, -34] });
+        mapa.on('moveend zoomend', () => { if (!ajustando) movido = true; recolocaNombres(); });
+        mapa.on('zoomend', revisaZoom);
+        dibuja();
+        revisaZoom();
+        zoom.hidden = false;
+        cambio = new ResizeObserver(() => {
+          ajustando = true;
+          mapa.invalidateSize({ animate: false, pan: true });
+          ajustando = false;
+          recolocaNombres();
+        });
+        cambio.observe(canvas);
+        document.fonts?.ready.then(recolocaNombres);
+      } catch {
+        mapa?.remove();
+        mapa = base = miPin = null;
+        clave = undefined;
+        registros.clear();
+        resaltada = null;
+        zoom.hidden = centrar.hidden = true;
+        if (activo) aviso('No se ha podido abrir el mapa.', true);
+      }
+    }
+    prepara();
 
     return {
       actualiza(nuevos) { datos = nuevos; if (mapa) dibuja(); },
       destruye() {
         activo = false;
+        clearTimeout(esperaTeselas);
         if (mapa) guardaEncuadre();
         cancelAnimationFrame(cuadro);
         cambio?.disconnect();

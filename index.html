@@ -29,6 +29,11 @@ html.noche{--cielo:#12302f;--papel-inicial:#151519;--tinta-inicial:#f3f5fc;--sel
 @media(prefers-reduced-motion:no-preference){@keyframes apagar{to{opacity:0}}#marca-inicial.salida .identidad{animation:apagar 150ms ease-out both}#marca-inicial.salida{opacity:0;transition:opacity 135ms ease-in-out 150ms;pointer-events:none}}
 #color-estado,.color-estado-dialogo{display:none}
 @supports (-webkit-touch-callout:none) and (-webkit-background-clip:text){@media(display-mode:standalone){#color-estado{display:block;position:fixed;inset:0 0 auto;height:12px;z-index:42;pointer-events:none;background-color:var(--cielo);-webkit-background-clip:text;background-clip:text}}}
+html[data-error-carga] :is(#root,#marca-inicial){display:none}
+#error-carga{position:fixed;inset:0;padding:24px;text-align:center;background:var(--papel-inicial);color:var(--tinta-inicial);font:600 16px/1.5 'Manrope Variable',system-ui,sans-serif}
+#error-carga:not([hidden]){display:grid;place-content:center;justify-items:center;gap:14px}
+#error-carga p{margin:0}
+#error-carga button{padding:10px 24px;border:0;border-radius:28px;background:var(--sello);color:var(--papel-inicial);font:inherit}
 </style>
 <script>
 (() => { // el fondo guardado, antes de pintar nada
@@ -37,29 +42,27 @@ html.noche{--cielo:#12302f;--papel-inicial:#151519;--tinta-inicial:#f3f5fc;--sel
   const h = document.documentElement; h.className = f;
   document.querySelector('meta[name=color-scheme]').content = f === 'noche' ? 'dark' : 'light';
   document.querySelector('meta[name=theme-color]').content = { blanco: '#dff4f2', claro: '#e3efe4', noche: '#12302f' }[f];
+  addEventListener('error', ({ target }) => {
+    if (target.id !== 'estilos-misas' && target.id !== 'codigo-misas') return;
+    h.setAttribute('data-error-carga', '');
+    const muestra = () => { document.getElementById('error-carga').hidden = false; };
+    if (document.readyState === 'loading') addEventListener('DOMContentLoaded', muestra, { once: true });
+    else muestra();
+  }, true);
 })();
 </script>
-<link rel="preload" as="style" href="estilo.css">
+<link id="estilos-misas" rel="stylesheet" href="estilo.f565658a8b95e769.css" integrity="sha256-9WVliouV52l91BObOh6iZtkz9vfbHnyJwHW5b/oeYSA=">
+<script id="codigo-misas" defer src="app.7fc0acb7719223b9.js" integrity="sha256-f8Cst3GSI7keuZSCmlVrY+qOBJu+FBbp8KeKcAUT+/0=" data-leaflet-css="leaflet.c29776f19afa9183.css" data-leaflet-css-sri="sha256-wpd28Zr6kYNkNj0cwphsF3y6v2VBVRT8+Lbp9V+kqaE=" data-leaflet-js="leaflet.db49d009c841f5ca.js" data-leaflet-js-sri="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="></script>
 </head>
 <body>
 <div id="marca-inicial" role="status" aria-label="Abriendo Misas cerca"><div class="identidad"><svg viewBox="-50 -52 100 100" aria-hidden="true"><path d="M-36 42V8L0-16 36 8V42ZM-9 42V26a9 9 0 0 1 18 0V42" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M0-46V-22M-9-37H9" fill="none" stroke="var(--sello-oro)" stroke-width="8" stroke-linecap="round"/></svg><div class="nombre">Misas <b>cerca</b></div></div></div>
 <script>(() => { const m = document.getElementById('marca-inicial'); window.comienzo = performance.now(); m.style.setProperty('--alto-inicial', m.clientHeight + 'px'); setTimeout(() => m.remove(), 12000); })();</script>
 <div id="color-estado" aria-hidden="true"></div>
+<div id="error-carga" hidden><p>No se ha podido cargar Misas cerca.</p><button type="button" onclick="location.reload()">Reintentar</button></div>
 <div id="root">
   <header class="bar"></header>
   <main data-vista="inicio"></main>
   <nav class="tabs cristal" aria-label="Secciones"></nav>
 </div>
-<link rel="stylesheet" href="estilo.css">
-<script src="vendor/rrule-2.8.1.min.js"></script>
-<script src="vendor/tz-lookup.js"></script>
-<script src="ember.js"></script>
-<script src="datos.js"></script>
-<script src="horarios.js"></script>
-<script src="fuentes.js"></script>
-<script src="mapa.js"></script>
-<script src="cristal.js"></script>
-<script src="app.js"></script>
-<script type="module" src="borde-ios.js"></script>
 </body>
 </html>

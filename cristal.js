@@ -34,7 +34,13 @@ const Cristal = (() => {
   let y0 = 0; addEventListener('scroll', () => { const y = Math.max(0, scrollY), fin = document.documentElement.scrollHeight - innerHeight; if (y < 24 || y < y0 - 5) nav.classList.remove('chica'); else if (y > y0 + 5 && y < fin + 2 && !dedo) nav.classList.add('chica'); y0 = y; }, { passive: true });
   document.addEventListener('touchstart', () => {}, { passive: true }); // Safari solo marca los botones pulsados si alguien escucha
   return {
-    monta(enlaces, f) { nav.innerHTML = '<span class="gota" aria-hidden="true"></span>' + enlaces; gota = nav.firstChild; L = [...nav.querySelectorAll('a')]; alElegir = f; },
+    monta(enlaces, f) {
+      nav.innerHTML = '<span class="gota" aria-hidden="true"></span>' + enlaces;
+      gota = nav.firstChild;
+      L = [...nav.querySelectorAll('a')];
+      nav.style.gridTemplateColumns = `repeat(${L.length}, minmax(0, 1fr))`;
+      alElegir = f;
+    },
     a, grande() { nav.classList.remove('chica'); y0 = 0; },
   };
 })();
