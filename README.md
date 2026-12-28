@@ -1,6 +1,6 @@
 # Misas Cerca
 
-Busca iglesias católicas por GPS, nombre y localidad. «Ver en el mapa» abre los mismos resultados sobre OpenStreetMap. Los nombres se muestran junto a sus pines y los controles acercan o alejan el mapa.
+Busca iglesias católicas por GPS, nombre y localidad. La pestaña «Mapa» muestra los resultados sobre OpenStreetMap. Los nombres aparecen encima de los pines, los botones «+» y «−» controlan el zoom y al tocar un pin se abre la ficha de la iglesia.
 
 ## Fuentes y horarios
 
