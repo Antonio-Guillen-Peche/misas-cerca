@@ -2,6 +2,8 @@
 
 Busca iglesias católicas por GPS, nombre y localidad. La pestaña «Mapa» muestra los resultados sobre OpenStreetMap. Los nombres aparecen encima de los pines, los botones «+» y «−» controlan el zoom y al tocar un pin se abre la ficha de la iglesia.
 
+«Cerca» se basa en la ubicación del dispositivo. «Buscar» muestra las iglesias de la localidad elegida y permite abrir su mapa. La portada distingue la iglesia más cercana del próximo horario disponible.
+
 ## Fuentes y horarios
 
 - OpenStreetMap aporta lugares y etiquetas de servicio. Ember aporta horarios estructurados cuando dispone de ellos.

@@ -142,11 +142,18 @@ const Datos = (() => {
     return [p.v, ...(p.localidades || [])].some((nombre) => LOCALIDAD(nombre) === LOCALIDAD(lugar.n));
   }
 
+  const titularParroquial = (s) => LOCALIDAD(s).replace(/^(?:iglesia(?: parroquial)?|parroquia)(?: (?:de|del))? /, '');
+
   function mismoTemplo(p, q) {
     if (p.pais && q.pais && p.pais !== q.pais) return false;
     const distancia = km(p, q);
     if (distancia > 0.25) return false;
     if (llano(p.n) === llano(q.n)) return true;
+    // Un directorio puede omitir «Iglesia de» y situar la entrada en otro punto del edificio.
+    if (distancia <= 0.20 && Boolean(p.mapa) !== Boolean(q.mapa) && (!p.v || !q.v || LOCALIDAD(p.v) === LOCALIDAD(q.v))) {
+      const titular = titularParroquial(p.n);
+      if (titular.includes(' ') && titular === titularParroquial(q.n)) return true;
+    }
     const a = claves(p.n), b = claves(q.n), menor = a.length <= b.length ? a : b, mayor = menor === a ? b : a;
     return menor.length > 0 && menor.every((palabra) => mayor.includes(palabra)) && (menor.length > 1 || distancia <= 0.12);
   }
