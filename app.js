@@ -1,6 +1,6 @@
 (() => {
 if (document.documentElement.hasAttribute('data-error-carga')) return;
-const VERSION = '1.4.6', D = Datos, Hor = Horarios;
+const VERSION = '1.4.7', D = Datos, Hor = Horarios;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -203,9 +203,9 @@ async function permisoGps() {
   if (!navigator.geolocation) return false;
   try {
     const permiso = await navigator.permissions?.query({ name: 'geolocation' });
-    return permiso?.state === 'granted';
+    if (permiso) return permiso.state === 'granted';
   } catch {}
-  return false;
+  return Boolean(ubicacion);
 }
 
 function repintaDistancias() {
@@ -213,10 +213,10 @@ function repintaDistancias() {
   else if (ruta() === 'buscar' && !$('dialog[open]')) muestraConsulta();
 }
 
-async function actualizaOrigen({ solicitar = false } = {}) {
+async function actualizaOrigen({ solicitar = false, forzar = false } = {}) {
   const anterior = ubicacion;
   if (solicitar) muestraAvisoGps = true;
-  if (!solicitar && origen() && Date.now() - anterior.leida < 60000) return;
+  if (!solicitar && !forzar && origen() && Date.now() - anterior.leida < 60000) return;
   if (!solicitar && !await permisoGps()) {
     if (anterior && ubicacion === anterior && !solicitudGps) {
       ubicacion = null;
@@ -555,8 +555,9 @@ function actualizaMapa() {
   const puntos = (porConsulta ? resultadosDeConsulta() : lista())
     .filter(p => p.catolica && Number.isFinite(p.la) && Number.isFinite(p.lo));
   const ubicacion = origen();
-  const zona = porConsulta ? consulta.texto : lugar ? (origenCerca() ? 'Cerca de ti' : 'Última zona') : '';
-  const centro = porNombre ? null : lugar;
+  const aqui = porConsulta ? null : origenCerca();
+  const zona = porConsulta ? consulta.texto : lugar ? (aqui ? 'Cerca de ti' : 'Última zona') : '';
+  const centro = porNombre ? null : aqui || lugar;
   const clave = porNombre ? `nombre:${consulta.texto}` : lugar?.clave || (lugar ? `${lugar.la.toFixed(2)},${lugar.lo.toFixed(2)}` : 'sin-zona');
   let aviso = porNombre ? consulta.mensaje : fallo;
   if (!porNombre && estado === 'sitio') aviso = 'Buscando tu ubicación…';
@@ -911,6 +912,11 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('change', (e) => { if (e.target.matches('[data-des]')) { aj.desenfoque = e.target.checked; guarda('ajustes', aj); ponFondo(); } });
 
+// Evita el zoom de página de WebKit. Leaflet sigue recibiendo los gestos táctiles.
+for (const evento of ['gesturestart', 'gesturechange']) {
+  document.addEventListener(evento, (e) => e.preventDefault(), { passive: false });
+}
+
 /* ---------- fondo, versión y arranque ---------- */
 const oscuro = matchMedia('(prefers-color-scheme: dark)');
 function ponFondo() { const f = aj.fondo === 'auto' ? (oscuro.matches ? 'noche' : 'blanco') : aj.fondo; raiz.classList.remove('blanco', 'claro', 'noche'); raiz.classList.add(f); raiz.toggleAttribute('data-em-desenfoque', !!aj.desenfoque); $('meta[name=color-scheme]').content = f === 'noche' ? 'dark' : 'light'; if (!$('#misal')) $('meta[name=theme-color]').content = { noche: '#12302f', claro: '#e3efe4', blanco: '#dff4f2' }[f]; }
@@ -922,7 +928,7 @@ document.addEventListener('visibilitychange', () => {
   reg?.update().catch(() => {});
   if (!$('dialog[open]') && vista !== 'buscar') pinta();
   if (esVistaCerca()) actualizaCerca(true);
-  else if (mapaDeBusqueda() || ruta() === 'buscar' || ruta() === 'guardadas' && guardadas.length) actualizaOrigen();
+  else actualizaOrigen({ forzar: true });
 });
 setInterval(() => {
   if (document.hidden || zonaCerca.estado || vista !== 'inicio' || !zonaCerca.lugar || $('dialog[open]')) return;
@@ -933,8 +939,8 @@ Cristal.monta(PEST.map(([k, n, t]) => `<a href="#${k === 'inicio' ? '' : k}" dat
 ponFondo();
 queueMicrotask(() => {
   if (ruta() !== 'buscar' || vista !== 'buscar') pinta();
-  if (esVistaCerca()) actualizaCerca();
-  else if (mapaDeBusqueda() || consulta.localidad && ruta() === 'buscar' || ruta() === 'guardadas' && guardadas.length) actualizaOrigen();
+  if (esVistaCerca()) localiza(true);
+  else actualizaOrigen({ solicitar: true });
   setTimeout(() => { $('#marca-inicial')?.classList.add('salida'); setTimeout(() => $('#marca-inicial')?.remove(), 390); }, Math.max(0, 800 - (performance.now() - (window.comienzo || 0))));
 });
 })();

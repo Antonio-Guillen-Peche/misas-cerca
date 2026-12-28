@@ -3,6 +3,7 @@ const MapaIglesias = (() => {
   let carga;
   const recursos = document.currentScript?.dataset || {};
   const encuadres = new Map();
+  const zoomInicial = 16;
   const seTocan = (a, b) => a.left < b.right + 4 && a.right + 4 > b.left && a.top < b.bottom + 3 && a.bottom + 3 > b.top;
 
   function biblioteca() {
@@ -28,7 +29,7 @@ const MapaIglesias = (() => {
   }
 
   function monta(vista, selecciona) {
-    let L, mapa, icono, base, cambio, datos, clave, miPin, resaltada;
+    let L, mapa, icono, base, cambio, datos, clave, centroAnterior, miPin, resaltada;
     let activo = true, ajustando = false, movido = false, cuadro = 0, esperaTeselas = 0;
     const registros = new Map(), q = s => vista.querySelector(s);
     const canvas = q('[data-lienzo]'), estado = q('[data-teselas-mapa]'), zoom = q('.mapa-zoom');
@@ -96,25 +97,27 @@ const MapaIglesias = (() => {
       encuadres.set(clave, { centro: mapa.getCenter(), zoom: mapa.getZoom() });
     }
 
-    function encuadra(recordado) {
+    function encuadra({ recordado, ajustarIglesias = false } = {}) {
       const { puntos, centro } = datos;
       ajustando = true;
       if (recordado) mapa.setView(recordado.centro, recordado.zoom, { animate: false });
-      else if (puntos.length) {
+      else if (puntos.length && (ajustarIglesias || !centro)) {
         const { x, y } = mapa.getSize(), margen = Math.min(98, x * .26);
         mapa.fitBounds(puntos.map(({ la, lo }) => [la, lo]), {
           paddingTopLeft: [margen, Math.min(96, y * .3)], paddingBottomRight: [margen, Math.min(72, y * .24)],
-          maxZoom: 16, animate: false,
+          maxZoom: zoomInicial, animate: false,
         });
-      } else if (centro) mapa.setView([centro.la, centro.lo], 13, { animate: false });
+      } else if (centro) mapa.setView([centro.la, centro.lo], zoomInicial, { animate: false });
       else mapa.setView([18, 0], 2, { animate: false });
       ajustando = false;
     }
 
     function dibuja() {
-      const { puntos, ubicacion } = datos;
+      const { puntos, centro, ubicacion } = datos;
       const ids = new Set(puntos.map(p => p.id));
       const zonaNueva = clave !== datos.clave;
+      const cambioCentro = centro?.la !== centroAnterior?.la || centro?.lo !== centroAnterior?.lo;
+      centroAnterior = centro;
       let cambioPuntos = puntos.length !== registros.size;
       for (const [id, registro] of registros) {
         if (ids.has(id)) continue;
@@ -152,8 +155,8 @@ const MapaIglesias = (() => {
         clave = datos.clave;
         const recordado = encuadres.get(clave);
         movido = !!recordado;
-        encuadra(recordado);
-      } else if (cambioPuntos && !movido) encuadra();
+        encuadra({ recordado });
+      } else if (!movido && (cambioCentro || (!centro && cambioPuntos))) encuadra();
       recolocaNombres();
     }
 
@@ -165,7 +168,7 @@ const MapaIglesias = (() => {
     };
     cerca.onclick = () => mapa?.zoomIn();
     lejos.onclick = () => mapa?.zoomOut();
-    centrar.onclick = () => { movido = false; encuadres.delete(clave); encuadra(); recolocaNombres(); };
+    centrar.onclick = () => { encuadra({ ajustarIglesias: true }); movido = true; recolocaNombres(); };
     reintentar.onclick = () => {
       aviso('Cargando mapa…');
       if (base) base.redraw();
@@ -208,7 +211,7 @@ const MapaIglesias = (() => {
       } catch {
         mapa?.remove();
         mapa = base = miPin = null;
-        clave = undefined;
+        clave = centroAnterior = undefined;
         registros.clear();
         resaltada = null;
         zoom.hidden = centrar.hidden = true;
