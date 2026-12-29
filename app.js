@@ -867,18 +867,10 @@ function edita(p) {
 const selector = (n, tit, v, L) => `<div class="em-selector" role="group" aria-label="${tit}" data-s="${n}">${L.map(([x, t]) => `<button type="button" data-v="${x}" aria-pressed="${x === v}">${t}</button>`).join('')}</div>`;
 
 // El mensaje y su espaciado se cargan desde el mismo archivo.
-const estiloActualizaciones = document.createElement('style');
-estiloActualizaciones.textContent = `
-.em-hoja.em-aviso-actualizacion .em-contenido { padding-block-start: 0; }
-.em-hoja.em-aviso-actualizacion p.em-nota {
-  margin-block: 0;
-  padding-block: 20px;
-}
-@media (max-height: 500px) {
-  .em-hoja.em-aviso-actualizacion p.em-nota { padding-block: 16px; }
-}
-`;
-document.head.append(estiloActualizaciones);
+const opcionesVersion = { nombre: 'Misas cerca', version: VERSION, mensaje: 'INSTALAR' };
+const abrirVersion = () => import('./actualizaciones.js').then(({ abrirActualizaciones }) => {
+  abrirActualizaciones({ ...opcionesVersion, registro: reg });
+}).catch(() => hoja('Actualizaciones', '<p class="em-nota" role="status">No se pudo comprobar la versión. Revisa la conexión.</p>'));
 
 const H = {
   aa: () => hoja('Fondo y mapas', `<h3>Fondo</h3><div class="em-fondos" role="group" aria-label="Fondo">${[['auto', 'Auto'], ['blanco', 'Blanco'], ['claro', 'Claro'], ['noche', 'Noche']].map(([f, t]) => `<button type="button" data-f="${f}"><span aria-hidden="true" data-muestra="${f}"></span>${t}</button>`).join('')}</div><h3>Abrir «Cómo llegar» con</h3>${selector('mapas', 'Mapas', aj.mapas, [['auto', 'Auto'], ['apple', 'Apple'], ['google', 'Google']])}<button type="button" class="em-principal" data-cierra>Listo</button>`, (d) => {
@@ -886,13 +878,7 @@ const H = {
     d.addEventListener('click', (e) => { const b = e.target.closest('[data-f],[data-v]'); if (!b) return; if (b.dataset.f) { aj.fondo = b.dataset.f; m(); } else { aj.mapas = b.dataset.v; [...b.parentNode.children].forEach((x) => x.setAttribute('aria-pressed', x === b)); } guarda('ajustes', aj); ponFondo(); }); d.addEventListener('close', () => pinta()); }),
   fuentes: () => hoja('De dónde salen los horarios', `<h3>Parroquias y diócesis</h3><p class="em-nota">La app contrasta los horarios por iglesia y por día. Tiene en cuenta la vigencia, la fecha publicada y las diferencias entre fuentes. La lectura automática de Toledo se actualiza a partir del directorio de la Archidiócesis. Las webs parroquiales compatibles se consultan al buscar. Las fichas indican qué horarios se han podido comparar.</p><h3>Ember y OpenStreetMap</h3><p class="em-nota"><a href="https://ember.dpgu.me/app/" target="_blank" rel="noopener">Ember</a> aporta horarios de misa. OpenStreetMap aporta ubicaciones y, cuando están publicados, horarios orientativos.</p><p class="em-nota">© colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL).</p><h3>Tu ubicación</h3><p class="em-nota">Las distancias se calculan en este dispositivo. Al buscar cerca de ti se consulta a los proveedores con tu ubicación redondeada a unos 100 metros. Al buscar por localidad los proveedores reciben la zona elegida. <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener">Nominatim</a> consulta nombres, localidades y direcciones cuando pulsas Buscar.</p><h3>Tu horario</h3><p class="em-nota">Puedes apuntar un horario para consultarlo en este dispositivo.</p><button type="button" class="em-principal" data-cierra>Listo</button>`),
   instalar: () => hoja('Instalación y uso sin conexión', `<h3>En iPhone y iPad</h3><p class="em-nota">Abre esta página en Safari, toca Compartir y elige «Añadir a pantalla de inicio».</p><h3>En Android</h3><p class="em-nota">En el menú de Chrome, elige «Instalar aplicación».</p><h3>Sin conexión</h3><p class="em-nota">Puedes consultar la última zona cercana, la última localidad buscada y tus parroquias guardadas. Para buscar en otro sitio hace falta internet.</p><button type="button" class="em-principal" data-cierra>Listo</button>`),
-  version: () => hoja('Actualizaciones', '<p class="em-nota" role="status">Buscando actualizaciones…</p><div data-b></div>', async (h, q) => {
-    const di = (t, b = '') => { q('.em-nota').textContent = t; q('[data-b]').innerHTML = b; };
-    const cerrar = '<button type="button" class="em-principal" data-cierra>Cerrar</button>', tope = (p, s) => Promise.race([p, new Promise((_, n) => setTimeout(() => n(new Error('tarda')), s * 1000))]);
-    if (!hay()) try { if (navigator.onLine === false) throw 0; reg ||= await tope(navigator.serviceWorker.ready, 6); await tope(reg.update(), 12); const n = reg.installing; if (n) await new Promise((s) => { n.addEventListener('statechange', () => { if (n.state !== 'installing') s(); }); setTimeout(s, 30000); }); } catch { return di(`No se ha podido comprobar si hay actualizaciones. Revisa la conexión y prueba otra vez. Tienes la versión ${VERSION}.`, cerrar); }
-    if (!hay()) return di(`No hay actualizaciones. Ya tienes la última versión, la ${VERSION}.`, cerrar); di('Hay una actualización disponible. Tus parroquias y horarios se conservan.', '<button type="button" class="em-principal">Actualizar ahora</button>');
-    q('[data-b] button').onclick = () => { di('Actualizando…'); navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true }); reg.waiting.postMessage({ type: 'INSTALAR' }); };
-  }, { clase: 'em-aviso-actualizacion' }),
+  version: abrirVersion,
 };
 document.addEventListener('click', (e) => {
   const x = e.target.closest('[data-gps],[data-origen],[data-lejos],[data-orden],[data-p],[data-hoja],[data-sitio],[data-mapa-iglesias]'); if (!x || x.closest('dialog')) return; const d = x.dataset;
@@ -921,11 +907,16 @@ for (const evento of ['gesturestart', 'gesturechange']) {
 const oscuro = matchMedia('(prefers-color-scheme: dark)');
 function ponFondo() { const f = aj.fondo === 'auto' ? (oscuro.matches ? 'noche' : 'blanco') : aj.fondo; raiz.classList.remove('blanco', 'claro', 'noche'); raiz.classList.add(f); raiz.toggleAttribute('data-em-desenfoque', !!aj.desenfoque); $('meta[name=color-scheme]').content = f === 'noche' ? 'dark' : 'light'; if (!$('#misal')) $('meta[name=theme-color]').content = { noche: '#12302f', claro: '#e3efe4', blanco: '#dff4f2' }[f]; }
 oscuro.addEventListener('change', ponFondo);
-let reg = null; const hay = () => reg?.waiting && reg.active;
-if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((r) => { reg = r; if (hay()) H.version(); r.addEventListener('updatefound', () => { const n = r.installing; n?.addEventListener('statechange', () => { if (n.state === 'installed' && r.active && !$('dialog[open]')) setTimeout(() => { if (hay()) H.version(); }, 80); }); }); }).catch(() => {});
+let reg = null;
+if ('serviceWorker' in navigator && isSecureContext) {
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(async registro => {
+    reg = registro;
+    const { vigilarActualizaciones } = await import('./actualizaciones.js');
+    vigilarActualizaciones(registro, opcionesVersion);
+  }).catch(() => {});
+}
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  reg?.update().catch(() => {});
   if (!$('dialog[open]') && vista !== 'buscar') pinta();
   if (esVistaCerca()) actualizaCerca(true);
   else actualizaOrigen({ forzar: true });
