@@ -12,7 +12,8 @@ CODIGO = (
     'horarios.js', 'fuentes.js', 'mapa.js', 'cristal.js', 'app.js',
 )
 FIJOS = (
-    'manifest.webmanifest', 'letra/manrope.woff2', 'icono-180.png', 'icono-192.png',
+    'actualizaciones.js', 'manifest.webmanifest', 'letra/manrope.woff2',
+    'icono-180.png', 'icono-192.png',
     'icono-512.png', 'icono-maskable-512.png',
 )
 
