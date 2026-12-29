@@ -18,7 +18,7 @@ const estilos = `
 html:has(#actualizar-app[open]) {overflow:hidden}
 #actualizar-app * {box-sizing:border-box}
 #actualizar-app header {position:relative;padding:14px 52px;min-height:60px;display:grid;place-items:center;
-  border-bottom:1px solid var(--line,#ddd);background:transparent;color:inherit}
+  border:0;background:transparent;color:inherit}
 #actualizar-app h2 {margin:0;font:800 19px/1.26 var(--fu,Manrope,system-ui,sans-serif);
   letter-spacing:-.03em;color:inherit;text-transform:none;text-align:center;outline:none}
 #actualizar-app .version-cuerpo {padding:20px 20px 22px}
@@ -56,7 +56,7 @@ function dialogo(opciones, alCerrar) {
   const panel = document.createElement('dialog');
   panel.id = 'actualizar-app';
   panel.setAttribute('aria-labelledby', 'actualizar-titulo');
-  panel.innerHTML = `<style>${estilos}</style><span class="color-estado-dialogo" aria-hidden="true"></span>
+  panel.innerHTML = `<style>${estilos}</style>
     <header><h2 id="actualizar-titulo" tabindex="-1">Actualizaciones</h2>
       <button class="version-cerrar" type="button" aria-label="Cerrar ventana">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
