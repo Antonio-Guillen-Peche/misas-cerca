@@ -1,6 +1,6 @@
 (() => {
 if (document.documentElement.hasAttribute('data-error-carga')) return;
-const VERSION = '1.4.7', D = Datos, Hor = Horarios;
+const VERSION = '1.4.8', D = Datos, Hor = Horarios;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -618,14 +618,14 @@ addEventListener('hashchange', () => {
 });
 
 /* ---------- hojas ---------- */
-function hoja(titulo, html, monta, { deslizable = false, clase = '' } = {}) {
+function hoja(titulo, html, monta, { deslizable = false, clase = '', pie = '' } = {}) {
   $('dialog[open]')?.close(); const d = document.createElement('dialog'); d.className = 'em-menu em-hoja'; d.setAttribute('aria-labelledby', 'th');
   if (clase) d.classList.add(clase);
   const cabecera = `<div class="em-titulo"><h2 id="th" tabindex="-1">${esc(titulo)}</h2><button type="button" aria-label="Cerrar ventana" data-cierra>${emi('cerrar')}</button></div>`;
   const contenido = deslizable
     ? `<div class="ficha-cabecera"><button type="button" class="tirador-ficha" aria-label="Ampliar ficha" aria-expanded="false" aria-controls="contenido-ficha"></button>${cabecera}</div><div class="em-contenido" id="contenido-ficha">${html}</div>`
     : `${cabecera}<div class="em-contenido">${html}</div>`;
-  d.innerHTML = `<span class="color-estado-dialogo" aria-hidden="true"></span><div class="em-superficie">${contenido}</div>`;
+  d.innerHTML = `<span class="color-estado-dialogo" aria-hidden="true"></span><div class="em-superficie">${contenido}${pie}</div>`;
   if (deslizable) d.classList.add('ficha-iglesia');
   document.body.append(d); d.addEventListener('close', () => { d.remove(); if (!$('dialog[open]')) raiz.style.overflow = ''; }); d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-cierra]')) d.close(); });
   d.showModal(); d.querySelector('h2').focus({ preventScroll: true }); raiz.style.overflow = 'hidden';
@@ -855,14 +855,126 @@ function abreP(id, seleccionada = null) {
     if (!p.d) { const c = lee('dir', {}); let t = c[id]; if (!t) try { const a = (await pideNominatim('reverse', { format: 'jsonv2', zoom: 18, 'accept-language': 'es', lat: p.la, lon: p.lo })).address || {}, v = a.village || a.town || a.city || a.municipality || ''; t = [[a.road || a.pedestrian || a.square, a.house_number].filter(Boolean).join(', '), [a.postcode, v].filter(Boolean).join(' ')].filter(Boolean).join(', '); if (t) { c[id] = t; guarda('dir', c); } } catch {} const s = q('[data-dir]'); if (s) s.textContent = t ? t + ' (aproximada)' : p.v || 'Dirección: no consta'; }
   }, { deslizable: true });
 }
+function ajustaVentanaHorario(dialogo, contenido) {
+  const visual = window.visualViewport;
+  const escucha = new AbortController();
+  const opciones = { signal: escucha.signal };
+  let fotograma = 0, altoAnterior = 0, mostrarCampo = false;
+
+  function mide() {
+    fotograma = 0;
+    const alto = Math.floor(visual?.height || innerHeight);
+    const hueco = Math.max(0, Math.ceil(innerHeight - alto - (visual?.offsetTop || 0)));
+    dialogo.style.setProperty('--horario-vista', `${alto}px`);
+    dialogo.style.setProperty('--horario-hueco', `${hueco}px`);
+    const ajustarCampo = mostrarCampo || alto < altoAnterior;
+    altoAnterior = alto;
+    mostrarCampo = false;
+    if (!ajustarCampo) return;
+
+    const entrada = contenido.querySelector('input:focus');
+    if (!entrada) return;
+    const campo = entrada.getBoundingClientRect();
+    const zona = contenido.getBoundingClientRect();
+    const margen = 8;
+    if (campo.top < zona.top + margen) contenido.scrollTop += campo.top - zona.top - margen;
+    else if (campo.bottom > zona.bottom - margen) contenido.scrollTop += campo.bottom - zona.bottom + margen;
+  }
+  function programa() {
+    if (!fotograma) fotograma = requestAnimationFrame(mide);
+  }
+  function revelaCampo() {
+    mostrarCampo = true;
+    programa();
+  }
+  visual?.addEventListener('resize', programa, opciones);
+  visual?.addEventListener('scroll', programa, opciones);
+  window.addEventListener('resize', programa, opciones);
+  contenido.addEventListener('focusin', revelaCampo, opciones);
+  dialogo.addEventListener('close', () => {
+    escucha.abort();
+    cancelAnimationFrame(fotograma);
+  }, { once: true });
+  mide();
+  return revelaCampo;
+}
+
 function edita(p) {
   const id = p.miId || p.id, orden = [1, 2, 3, 4, 5, 6, 0];
   const t = p.mio || Object.fromEntries((p.calendario?.dias || []).slice(0, 7).filter(d => d.estado === 'publicado').map(({ dia, horas }) => [dia.getUTCDay(), horas]));
-  hoja('Horario de misas', `<p class="em-nota" style="margin-top:0">${esc(p.n)}. Escribe las horas separadas por comas, por ejemplo 10:30, 19:30. Deja vacío el día sin misa.</p>${orden.map((i) => `<label class="campo"><span>${i ? D.DIAS[i] : 'Domingo y festivos'}</span><input data-dia="${i}" value="${esc((t[i] || []).join(', '))}" autocomplete="off" placeholder="Sin misa"></label>`).join('')}<button type="button" class="em-enlace" data-copia>Repetir el lunes hasta el viernes</button><label class="campo"><span>Teléfono</span><input data-tel type="tel" value="${esc(p.tel || '')}" autocomplete="off"></label><p class="em-nota" role="status" data-m>Se guarda solo en este dispositivo.</p><button type="button" class="em-principal" data-ok>Guardar</button>${mios[id] ? '<button type="button" class="em-enlace" data-borra style="margin-top:12px">Quitar mi horario</button>' : ''}`, (d, q) => {
-    q('[data-copia]').onclick = () => { for (const i of [2, 3, 4, 5]) q(`[data-dia="${i}"]`).value = q('[data-dia="1"]').value; };
-    q('[data-ok]').onclick = () => { const n = {}; let mal = null; for (const i of orden) { const e = q(`[data-dia="${i}"]`), h = D.horas(e.value); if (e.value.trim() && !h.length) mal ||= e; n[i] = h; } if (mal) { q('[data-m]').textContent = 'Hay una hora que no se entiende. Escríbela así: 19:30'; mal.focus(); return; } const f = new Date(), tel = q('[data-tel]').value.trim(), algo = orden.some((i) => n[i].length); mios[id] = { ...(algo ? { t: n } : {}), tel, c: `${f.getFullYear()}-${f.getMonth() + 1}-${f.getDate()}` }; if (!algo && !tel) delete mios[id]; if (!guarda('mios', mios)) { q('[data-m]').textContent = 'No se ha podido guardar en este dispositivo.'; return; } d.close(); pinta(); abreP(p.id); };
-    if (q('[data-borra]')) q('[data-borra]').onclick = () => { delete mios[id]; guarda('mios', mios); d.close(); pinta(); abreP(p.id); };
-  });
+  const formulario = `<form id="formulario-horario">
+    <p class="em-nota horario-ayuda">${esc(p.n)}. Escribe las horas separadas por comas, por ejemplo 10:30, 19:30. Deja vacío el día sin misa.</p>
+    ${orden.map(i => `<label class="campo"><span>${i ? D.DIAS[i] : 'Domingo y festivos'}</span><input data-dia="${i}" value="${esc((t[i] || []).join(', '))}" autocomplete="off" enterkeyhint="next" placeholder="Sin misa"></label>`).join('')}
+    <button type="button" class="em-enlace" data-copia>Repetir el lunes hasta el viernes</button>
+    <label class="campo"><span>Teléfono</span><input data-tel type="tel" value="${esc(p.tel || '')}" autocomplete="off" enterkeyhint="done"></label>
+    <p class="em-nota">Se guarda solo en este dispositivo.</p>
+    ${mios[id] ? '<button type="button" class="em-enlace" data-borra>Quitar mi horario</button>' : ''}
+  </form>`;
+  const pie = `<div class="horario-acciones">
+    <p class="em-nota" role="status" data-m hidden></p>
+    <button type="submit" class="em-principal" form="formulario-horario">Guardar</button>
+  </div>`;
+  hoja('Horario de misas', formulario, (d, q) => {
+    const form = q('#formulario-horario');
+    const campos = Array.from(form.querySelectorAll('input'));
+    const mensaje = q('[data-m]');
+    const revelaCampo = ajustaVentanaHorario(d, q('.em-contenido'));
+    const avisa = texto => { mensaje.textContent = texto; mensaje.hidden = !texto; };
+
+    form.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing || !campos.includes(e.target)) return;
+      e.preventDefault();
+      const siguiente = campos[campos.indexOf(e.target) + 1];
+      if (siguiente) siguiente.focus({ preventScroll: true });
+      else e.target.blur();
+    });
+    form.addEventListener('input', ({ target }) => {
+      if (!target.matches('[aria-invalid]')) return;
+      target.removeAttribute('aria-invalid');
+      avisa('');
+    });
+    q('[data-copia]').onclick = () => {
+      for (const i of [2, 3, 4, 5]) q(`[data-dia="${i}"]`).value = q('[data-dia="1"]').value;
+    };
+
+    function aplica(cambios) {
+      if (!guarda('mios', cambios)) { avisa('No se ha podido guardar en este dispositivo.'); return; }
+      mios = cambios;
+      d.close();
+      pinta();
+      abreP(p.id);
+    }
+    form.onsubmit = e => {
+      e.preventDefault();
+      const horarios = {};
+      let invalido;
+      for (const i of orden) {
+        const entrada = q(`[data-dia="${i}"]`);
+        horarios[i] = D.horas(entrada.value);
+        entrada.removeAttribute('aria-invalid');
+        if (entrada.value.trim() && !horarios[i].length) invalido ||= entrada;
+      }
+      if (invalido) {
+        invalido.setAttribute('aria-invalid', 'true');
+        avisa('Hay una hora que no se entiende. Escríbela así: 19:30');
+        invalido.focus({ preventScroll: true });
+        revelaCampo();
+        return;
+      }
+      const fecha = new Date(), tel = q('[data-tel]').value.trim();
+      const hayHoras = orden.some(i => horarios[i].length);
+      const cambios = { ...mios };
+      if (hayHoras || tel) {
+        cambios[id] = { ...(hayHoras ? { t: horarios } : {}), tel, c: `${fecha.getFullYear()}-${fecha.getMonth() + 1}-${fecha.getDate()}` };
+      } else delete cambios[id];
+      aplica(cambios);
+    };
+    q('[data-borra]')?.addEventListener('click', () => {
+      const cambios = { ...mios };
+      delete cambios[id];
+      aplica(cambios);
+    });
+  }, { clase: 'edicion-horario', pie });
 }
 const selector = (n, tit, v, L) => `<div class="em-selector" role="group" aria-label="${tit}" data-s="${n}">${L.map(([x, t]) => `<button type="button" data-v="${x}" aria-pressed="${x === v}">${t}</button>`).join('')}</div>`;
 
