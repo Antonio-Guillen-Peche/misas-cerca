@@ -1,6 +1,6 @@
 (() => {
 if (document.documentElement.hasAttribute('data-error-carga')) return;
-const VERSION = '1.4.12', D = Datos, Hor = Horarios;
+const VERSION = '1.4.13', D = Datos, Hor = Horarios;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
