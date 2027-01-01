@@ -29,10 +29,8 @@ def publica_archivo(prefijo, extension, datos):
 
 
 def genera():
-    estilos = (RAIZ / 'estilo.css').read_bytes() + b'\n' + (RAIZ / 'buscador-comun.css').read_bytes()
-    estilo = publica_archivo('estilo', 'css', estilos)
+    estilo = publica_archivo('estilo', 'css', (RAIZ / 'estilo.css').read_bytes())
     codigo = b'\n;\n'.join((RAIZ / nombre).read_bytes() for nombre in CODIGO)
-    codigo += b'\n;(() => {\n' + (RAIZ / 'buscador-comun.js').read_bytes() + b'\n})();\n'
     codigo += b'\n;(() => {\n' + (RAIZ / 'borde-ios.js').read_bytes() + b'\n})();\n'
     entrada = publica_archivo('app', 'js', codigo)
     css_leaflet = (RAIZ / 'vendor/leaflet/leaflet.css').read_bytes().replace(b'url(images/', b'url(vendor/leaflet/images/')
