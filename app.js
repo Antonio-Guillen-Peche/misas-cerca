@@ -516,12 +516,13 @@ const V = {
       <div class="seg" role="group" aria-label="Ordenar">${[['distancia', 'Por distancia'], ['hora', 'Por hora']].map(([k, t]) => `<button data-orden="${k}" class="${orden === k ? 'on' : ''}" aria-pressed="${orden === k}" ${k === 'distancia' && !conOrigen && solicitudGps ? 'disabled' : ''}>${t}</button>`).join('')}</div>
       ${L.length ? `<div class="list" style="overflow:hidden;margin-top:12px">${(orden === 'hora' ? [...L].sort(porHora) : L).map(p => fila(p, p === masCercana)).join('')}</div>` : ''}${radio < 50 ? `<button class="negro" data-lejos ${estado ? 'disabled' : ''}>${ico('buscar')}Buscar más lejos</button>` : ''}`;
   },
-  buscar: () => `<form class="sbox" role="search">${ico('buscar')}<input id="q" type="search" value="${esc(consulta.texto)}" placeholder="Iglesia o localidad" aria-label="Nombre de iglesia, localidad o dirección" autocomplete="off" enterkeyhint="search" maxlength="160"><button type="submit" id="q-buscar">Buscar</button></form>
+  buscar: () => `<div data-buscador><form class="sbox" data-buscador-campo role="search"><campo-buscador><input id="q" type="search" value="${esc(consulta.texto)}" placeholder="Iglesia o localidad" aria-label="Nombre de iglesia, localidad o dirección" autocomplete="off" enterkeyhint="search" maxlength="160"></campo-buscador><button type="submit" id="q-buscar">Buscar</button></form>
+    <div data-buscador-resultados role="region" aria-label="Resultados de búsqueda">
     <p class="intro" id="qn" role="status" hidden></p>
     <div class="busqueda-mapa" hidden>${botonMapa('mapa-busqueda')}</div>
     <section class="busqueda-grupo" aria-labelledby="iq-titulo" hidden><h2 class="lh" id="iq-titulo">Iglesias católicas</h2><div class="list" id="iq"></div></section>
     <section class="busqueda-grupo" aria-labelledby="lq-titulo" hidden><h2 class="lh" id="lq-titulo">Localidades y direcciones</h2><div class="list" id="lq"></div></section>
-    <button class="negro" data-gps>${ico('cerca')}Cerca de mí</button>`,
+    </div><button class="negro" data-gps>${ico('cerca')}Cerca de mí</button></div>`,
   mapa: () => `<section class="mapa-vista" aria-label="Mapa de iglesias católicas"><div data-lienzo class="mapa-canvas"></div>
     <div class="mapa-resumen"><strong data-zona-mapa hidden></strong><p data-estado-mapa role="status" hidden></p><p data-teselas-mapa role="status">Cargando mapa…</p><button class="boton-mapa" type="button" data-reintentar-mapa hidden>Reintentar</button></div>
     <div class="mapa-zoom cristal mandos" role="group" aria-label="Zoom del mapa" hidden><button type="button" data-acerca-mapa aria-label="Acercar">${ico('mas')}</button><button type="button" data-aleja-mapa aria-label="Alejar">${ico('menos')}</button></div>
@@ -1066,7 +1067,7 @@ queueMicrotask(() => {
 (() => {
 // Con el teclado abierto, el iPhone mueve la ventana entera en vez de la lista y parece atascada.
 // Como en las apps del sistema: al arrastrar, el buscador suelta el teclado y la lista se desplaza.
-const esBuscador = e => e?.matches?.('input,textarea') &&
+const esBuscador = e => e?.matches?.('input,textarea') && !e.closest('campo-buscador') &&
   (e.type === 'search' || e.enterKeyHint === 'search' || !!e.closest('[role=search]'));
 let inicio = null;
 addEventListener('touchstart', e => {
