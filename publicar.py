@@ -12,7 +12,7 @@ CODIGO = (
     'horarios.js', 'fuentes.js', 'mapa.js', 'cristal.js', 'app.js',
 )
 FIJOS = (
-    'actualizaciones.js', 'buscador.js', 'desplazamiento.js', 'manifest.webmanifest', 'letra/manrope.woff2',
+    'actualizaciones.js', 'manifest.webmanifest', 'letra/manrope.woff2',
     'icono-180.png', 'icono-192.png',
     'icono-512.png', 'icono-maskable-512.png',
 )
@@ -29,8 +29,7 @@ def publica_archivo(prefijo, extension, datos):
 
 
 def genera():
-    estilos = b'\n'.join((RAIZ / nombre).read_bytes() for nombre in ('estilo.css', 'buscador.css'))
-    estilo = publica_archivo('estilo', 'css', estilos)
+    estilo = publica_archivo('estilo', 'css', (RAIZ / 'estilo.css').read_bytes())
     codigo = b'\n;\n'.join((RAIZ / nombre).read_bytes() for nombre in CODIGO)
     codigo += b'\n;(() => {\n' + (RAIZ / 'borde-ios.js').read_bytes() + b'\n})();\n'
     entrada = publica_archivo('app', 'js', codigo)
