@@ -1,6 +1,6 @@
 (() => {
 if (document.documentElement.hasAttribute('data-error-carga')) return;
-const VERSION = '1.4.8', D = Datos, Hor = Horarios;
+const VERSION = '1.4.9', D = Datos, Hor = Horarios;
 const $ = (s) => document.querySelector(s), raiz = document.documentElement, main = $('main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
 const lee = (k, d) => { try { return JSON.parse(localStorage.getItem('misas:' + k)) ?? d; } catch { return d; } };
@@ -573,6 +573,7 @@ function actualizaMapa() {
   controladorMapa.actualiza({ puntos, centro, ubicacion, clave });
 }
 
+let pintado = '';
 function pinta(paso) {
   if (ruta() === 'misal') return misal(true); misal(false);
   const v = ruta(), igual = v === vista && (v !== 'buscar' || main.dataset.desdeMapa === String(location.hash === '#buscar/mapa')), y = scrollY;
@@ -581,7 +582,7 @@ function pinta(paso) {
   vista = v;
   const aa = '<button class="aa" data-hoja="aa" aria-label="Fondo y mapas" aria-haspopup="dialog">Aa</button>';
   const buscador = (href) => `<a class="buscar-cabecera" href="${href}" aria-label="Buscar iglesia o localidad">${ico('buscar')}</a>`;
-  main.dataset.vista = v; main.innerHTML = V[v]();
+  main.dataset.vista = v; main.innerHTML = pintado = V[v]();
   const desdeMapa = location.hash === '#buscar/mapa';
   main.dataset.desdeMapa = String(desdeMapa);
   $('.bar').innerHTML = v === 'inicio' ? `<a class="marca" href="#" aria-label="Misas cerca, inicio">${SIMBOLO}<span>Misas <b>cerca</b></span></a><div class="acciones">${aa}${buscador('#buscar')}</div>` : `<a class="back" href="${desdeMapa ? '#mapa' : '#'}" aria-label="${desdeMapa ? 'Volver al mapa' : 'Volver'}">${ico('atras')}</a><div class="bt">${TITULO[v]}</div><div class="acciones">${aa}${v === 'mapa' ? buscador('#buscar/mapa') : ''}</div>`;
@@ -1018,7 +1019,20 @@ for (const evento of ['gesturestart', 'gesturechange']) {
 /* ---------- fondo, versión y arranque ---------- */
 const oscuro = matchMedia('(prefers-color-scheme: dark)');
 function ponFondo() { const f = aj.fondo === 'auto' ? (oscuro.matches ? 'noche' : 'blanco') : aj.fondo; raiz.classList.remove('blanco', 'claro', 'noche'); raiz.classList.add(f); raiz.toggleAttribute('data-em-desenfoque', !!aj.desenfoque); $('meta[name=color-scheme]').content = f === 'noche' ? 'dark' : 'light'; if (!$('#misal')) $('meta[name=theme-color]').content = { noche: '#12302f', claro: '#e3efe4', blanco: '#dff4f2' }[f]; }
-oscuro.addEventListener('change', ponFondo);
+// Al salir, iOS fotografía la app en claro y en oscuro. Solo cuenta el tema que queda con la app a la vista.
+let oscuroPuesto = oscuro.matches, esperaFondo = 0;
+function revisaFondo() {
+  clearTimeout(esperaFondo);
+  if (document.hidden) return;
+  esperaFondo = setTimeout(() => {
+    if (document.hidden || oscuro.matches === oscuroPuesto) return;
+    oscuroPuesto = oscuro.matches;
+    const fijo = document.createElement('style'); fijo.textContent = '*,*::before,*::after{transition:none!important}';
+    document.head.append(fijo); ponFondo(); setTimeout(() => fijo.remove(), 200);
+  }, 120);
+}
+oscuro.addEventListener('change', revisaFondo);
+document.addEventListener('visibilitychange', revisaFondo);
 let reg = null;
 if ('serviceWorker' in navigator && isSecureContext) {
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(async registro => {
@@ -1029,7 +1043,8 @@ if ('serviceWorker' in navigator && isSecureContext) {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  if (!$('dialog[open]') && vista !== 'buscar') pinta();
+  // Rehacer la página solo si ha cambiado algo: volver a crear los botones se ve como un parpadeo.
+  if (!$('dialog[open]') && vista !== 'buscar' && (!V[vista] || V[vista]() !== pintado)) pinta();
   if (esVistaCerca()) actualizaCerca(true);
   else actualizaOrigen({ forzar: true });
 });
